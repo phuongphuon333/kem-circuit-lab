@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kem Circuit Lab — Workbench</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .canvas-grid {
+      background-color: #090e1a;
+      background-image: radial-gradient(#1e293b 1.2px, transparent 1.2px);
+      background-size: 24px 24px;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .pin-dot { cursor: crosshair; transition: r 0.15s; }
+    .pin-dot:hover { r: 7; fill: #38bdf8; }
+    .wire-path { cursor: pointer; transition: stroke-width 0.15s; }
+    .wire-path:hover { stroke-width: 4; stroke: #f87171; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- TOP BAR -->
+  <header class="h-14 border-b border-slate-800 bg-slate-900/90 backdrop-blur px-4 flex items-center justify-between shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 font-bold">K</div>
+      <div>
+        <div class="font-semibold text-sm leading-tight">Kem Circuit Lab</div>
+        <div class="text-[11px] text-slate-400">Universal Schematic & MNA Simulator</div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <input id="project-name" value="Mach_Den_LED_Co_Ban" placeholder="Tên dự án..."
+             class="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs w-44 focus:border-sky-500 outline-none" />
+      <button onclick="loadDemoCircuit()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium">
+        Mạch mẫu
+      </button>
+      <button onclick="clearWorkspace()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-red-900/60 text-xs font-medium">
+        Xóa mạch
+      </button>
+      <button onclick="saveProjectToSheet()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold">
+        Lưu & Xuất BOM
+      </button>
+      <button onclick="runAndRender()" class="px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold">
+        ▶ Chạy mô phỏng
+      </button>
+      <a href="library.html" class="px-3 py-1.5 rounded-lg border border-sky-500/50 text-sky-400 hover:bg-sky-500/10 text-xs font-medium">
+        + Thư viện
+      </a>
+    </div>
+  </header>
+
+  <!-- MAIN BODY -->
+  <div class="flex-1 flex overflow-hidden">
+
+    <!-- LEFT: COMPONENT PALETTE -->
+    <aside class="w-60 border-r border-slate-800 bg-slate-900/60 p-3 flex flex-col shrink-0">
+      <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Thư viện linh kiện</div>
+      <div class="text-[11px] text-slate-500 mb-3">Bấm để thả linh kiện vào giữa bàn mạch</div>
+      <div id="palette-list" class="flex-1 overflow-y-auto no-scrollbar space-y-2"></div>
+    </aside>
+
+    <!-- CENTER: INTERACTIVE SVG WORKBENCH -->
+    <main class="flex-1 relative canvas-grid overflow-hidden">
+      <svg id="workbench-svg" class="w-full h-full">
+        <g id="wires-layer"></g>
+        <g id="temp-wire-layer"></g>
+        <g id="components-layer"></g>
+      </svg>
+
+      <!-- Floating Toast -->
+      <div id="toast" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg bg-slate-800 border border-slate-600 text-xs shadow-xl"></div>
+    </main>
+
+    <!-- RIGHT: INSPECTOR & SIMULATION RESULTS -->
+    <aside class="w-72 border-l border-slate-800 bg-slate-900/60 p-4 flex flex-col shrink-0 overflow-y-auto no-scrollbar">
+      <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Thông số & Mô phỏng</div>
+
+      <div id="warnings-box" class="hidden mb-3 p-2.5 rounded-lg bg-red-500/10 border border-red-500/40 text-xs text-red-300 space-y-1"></div>
+
+      <div id="inspector-box" class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-xs text-slate-400 mb-4">
+        Chọn một linh kiện trên bàn mạch để xem điện áp, dòng điện, công suất hoặc xóa.
+      </div>
+
+      <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Hướng dẫn nhanh</div>
+      <ul class="text-[11px] text-slate-400 space-y-1.5 list-disc pl-4">
+        <li><b>Kéo thả:</b> Giữ chuột vào thân linh kiện để di chuyển.</li>
+        <li><b>Nối dây:</b> Bấm vào chấm tròn (chân pin) thứ 1 → bấm tiếp chân pin thứ 2.</li>
+        <li><b>Xóa dây:</b> Bấm thẳng vào sợi dây muốn xóa.</li>
+        <li><b>Bật/tắt công tắc:</b> Click đúp vào ký hiệu công tắc.</li>
+      </ul>
+    </aside>
+  </div>
+
+  <!-- SCRIPTS -->
+  <script src="js/schema.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/simulator.js"></script>
+  <script>
+    // URL Backend Render của Kem (đổi lại khi deploy xong)
+    const API_BASE_URL = "https://kem-circuit-lab-backend.onrender.com";
+
+    let components = [];
+    let wires = [];
+    let selectedCompId = null;
+    let simResults = { compResults: {}, warnings: [] };
+
+    // Trạng thái kéo thả linh kiện & nối dây
+    let dragging = null; // { comp, offsetX, offsetY }
+    let pendingPin = null; // { compId, pin, x, y }
+
+    const svg = document.getElementById("workbench-svg");
+    const wiresLayer = document.getElementById("wires-layer");
+    const tempWireLayer = document.getElementById("temp-wire-layer");
+    const compsLayer = document.getElementById("components-layer");
+
+    const getLibrary = () => JSON.parse(localStorage.getItem("kcl_library") || "null") || DEFAULT_LIBRARY;
+
+    function showToast(msg, isErr = false) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.className = `fixed bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg text-xs shadow-xl border ${
+        isErr ? "bg-red-950 border-red-500 text-red-200" : "bg-slate-800 border-sky-500/50 text-sky-200"
+      }`;
+      setTimeout(() => t.classList.add("hidden"), 2800);
+    }
+
+    function renderPalette() {
+      const lib = getLibrary();
+      document.getElementById("palette-list").innerHTML = lib.map(item => `
+        <button onclick='addComponent("${item.id}")'
+          class="w-full text-left p-2.5 rounded-lg bg-slate-950/80 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/50 transition">
+          <div class="text-xs font-medium text-slate-200">${item.name}</div>
+          <div class="text-[10px] text-slate-500 mt-0.5">${item.category} • ${item.pins.length} chân</div>
+        </button>
+      `).join("");
+    }
+
+    function addComponent(libId) {
+      const item = getLibrary().find(c => c.id === libId);
+      if (!item) return;
+      const newComp = {
+        ...JSON.parse(JSON.stringify(item)),
+        id: "inst_" + Date.now() + "_" + Math.floor(Math.random() * 100),
+        x: 240 + Math.floor(Math.random() * 140),
+        y: 160 + Math.floor(Math.random() * 120),
+        state: item.category === "switch" ? { closed: true } : {}
+      };
+      components.push(newComp);
+      selectedCompId = newComp.id;
+      renderWorkbench();
+    }
+
+    function getAbsolutePinPos(compId, pinName) {
+      const comp = components.find(c => c.id === compId);
+      if (!comp) return { x: 0, y: 0 };
+      const visual = getComponentVisual(comp);
+      const pinObj = visual.pinCoords.find(p => p.name === pinName) || { x: 0, y: 0 };
+      return { x: comp.x + pinObj.x, y: comp.y + pinObj.y };
+    }
+
+    function bezierPath(x1, y1, x2, y2) {
+      const dx = Math.max(Math.abs(x2 - x1) * 0.5, 40);
+      return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    }
+
+    function renderWorkbench() {
+      // 1. Vẽ dây nối
+      wiresLayer.innerHTML = wires.map((w, idx) => {
+        const p1 = getAbsolutePinPos(w.from.compId, w.from.pin);
+        const p2 = getAbsolutePinPos(w.to.compId, w.to.pin);
+        return `<path d="${bezierPath(p1.x, p1.y, p2.x, p2.y)}"
+                      stroke="#38bdf8" stroke-width="2.5" fill="none" class="wire-path"
+                      onclick="removeWire(${idx})" />`;
+      }).join("");
+
+      // 2. Vẽ linh kiện
+      compsLayer.innerHTML = components.map(comp => {
+        const visual = getComponentVisual(comp);
+        const isSelected = comp.id === selectedCompId;
+        const pinsHtml = visual.pinCoords.map(p => `
+          <circle cx="${p.x}" cy="${p.y}" r="5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5"
+                  class="pin-dot" data-comp="${comp.id}" data-pin="${p.name}"
+                  onclick="handlePinClick(event, '${comp.id}', '${p.name}')" />
+        `).join("");
+
+        return `
+          <g transform="translate(${comp.x}, ${comp.y})" class="cursor-move"
+             onmousedown="startDrag(event, '${comp.id}')"
+             ondblclick="toggleSwitch(event, '${comp.id}')">
+            ${isSelected ? `<rect x="-6" y="-6" width="${visual.width + 12}" height="${visual.height + 12}" rx="8" fill="none" stroke="#38bdf8" stroke-dasharray="4 3" stroke-width="1.5" />` : ""}
+            ${visual.svg}
+            ${pinsHtml}
+          </g>
+        `;
+      }).join("");
+
+      renderInspector();
+    }
+
+    function startDrag(e, compId) {
+      if (e.target.classList.contains("pin-dot")) return;
+      selectedCompId = compId;
+      const comp = components.find(c => c.id === compId);
+      const rect = svg.getBoundingClientRect();
+      dragging = {
+        comp,
+        offsetX: e.clientX - rect.left - comp.x,
+        offsetY: e.clientY - rect.top - comp.y
+      };
+      renderWorkbench();
+    }
+
+    svg.addEventListener("mousemove", (e) => {
+      const rect = svg.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      if (dragging) {
+        dragging.comp.x = Math.round((mx - dragging.offsetX) / 10) * 10;
+        dragging.comp.y = Math.round((my - dragging.offsetY) / 10) * 10;
+        renderWorkbench();
+      } else if (pendingPin) {
+        tempWireLayer.innerHTML = `<path d="${bezierPath(pendingPin.x, pendingPin.y, mx, my)}"
+          stroke="#fbbf24" stroke-width="2" stroke-dasharray="5 4" fill="none" pointer-events="none" />`;
+      }
+    });
+
+    window.addEventListener("mouseup", () => { dragging = null; });
+
+    function handlePinClick(e, compId, pinName) {
+      e.stopPropagation();
+      const pos = getAbsolutePinPos(compId, pinName);
+
+      if (!pendingPin) {
+        pendingPin = { compId, pin: pinName, x: pos.x, y: pos.y };
+        showToast(`Chọn chân thứ 2 để nối với ${pinName}`);
+      } else {
+        if (pendingPin.compId !== compId || pendingPin.pin !== pinName) {
+          wires.push({
+            from: { compId: pendingPin.compId, pin: pendingPin.pin },
+            to: { compId, pin: pinName }
+          });
+        }
+        pendingPin = null;
+        tempWireLayer.innerHTML = "";
+        runAndRender();
+      }
+    }
+
+    function removeWire(idx) {
+      wires.splice(idx, 1);
+      runAndRender();
+    }
+
+    function toggleSwitch(e, compId) {
+      const comp = components.find(c => c.id === compId);
+      if (comp && comp.category === "switch") {
+        comp.state = { ...comp.state, closed: !comp.state?.closed };
+        runAndRender();
+      }
+    }
+
+    function deleteSelected() {
+      if (!selectedCompId) return;
+      components = components.filter(c => c.id !== selectedCompId);
+      wires = wires.filter(w => w.from.compId !== selectedCompId && w.to.compId !== selectedCompId);
+      selectedCompId = null;
+      runAndRender();
+    }
+
+    function runAndRender() {
+      simResults = runSimulation(components, wires);
+      const warnBox = document.getElementById("warnings-box");
+      if (simResults.warnings && simResults.warnings.length > 0) {
+        warnBox.classList.remove("hidden");
+        warnBox.innerHTML = simResults.warnings.map(w => `<div>⚠ ${w}</div>`).join("");
+      } else {
+        warnBox.classList.add("hidden");
+      }
+      renderWorkbench();
+      if (!simResults.ok) showToast(simResults.message, true);
+    }
+
+    function renderInspector() {
+      const box = document.getElementById("inspector-box");
+      const comp = components.find(c => c.id === selectedCompId);
+      if (!comp) {
+        box.innerHTML = `Chọn một linh kiện trên bàn mạch để xem <b>V / I / P</b> hoặc xóa.`;
+        return;
+      }
+      const res = simResults.compResults?.[comp.id];
+      box.innerHTML = `
+        <div class="font-semibold text-sm text-sky-400 mb-1">${comp.name}</div>
+        <div class="text-[11px] text-slate-400 mb-2">Loại: ${comp.category} • Chân: ${comp.pins.join(", ")}</div>
+        ${res ? `
+          <div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-900 p-2 rounded-lg mb-3">
+            <div><span class="text-slate-500">V1:</span> <b class="text-slate-200">${res.v1.toFixed(2)} V</b></div>
+            <div><span class="text-slate-500">V2:</span> <b class="text-slate-200">${res.v2.toFixed(2)} V</b></div>
+            <div><span class="text-slate-500">ΔV:</span> <b class="text-amber-300">${res.vDrop.toFixed(2)} V</b></div>
+            <div><span class="text-slate-500">Dòng I:</span> <b class="text-emerald-300">${(res.current * 1000).toFixed(2)} mA</b></div>
+            <div class="col-span-2"><span class="text-slate-500">Công suất P:</span> <b class="text-sky-300">${(res.power * 1000).toFixed(2)} mW</b></div>
+          </div>
+        ` : `<div class="text-[11px] text-slate-500 mb-3">Bấm "Chạy mô phỏng" để tính toán.</div>`}
+        <button onclick="deleteSelected()" class="w-full py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs">
+          Xóa linh kiện này
+        </button>
+      `;
+    }
+
+    function clearWorkspace() {
+      components = [];
+      wires = [];
+      selectedCompId = null;
+      pendingPin = null;
+      tempWireLayer.innerHTML = "";
+      simResults = { compResults: {}, warnings: [] };
+      renderWorkbench();
+    }
+
+    function loadDemoCircuit() {
+      clearWorkspace();
+      components = [
+        { id: "d_src", name: "Nguồn DC 5V", category: "source", params: { subType: "DC", voltage: 5, maxCurrent: 2 }, pins: ["POS", "NEG"], x: 100, y: 200, state: {} },
+        { id: "d_sw", name: "Công tắc gạt SPST", category: "switch", params: { subType: "switch_spst", maxCurrent: 5 }, pins: ["P1", "P2"], x: 260, y: 120, state: { closed: true } },
+        { id: "d_res", name: "Điện trở 220Ω", category: "passive", params: { subType: "resistor", value: 220, powerRating: 0.25 }, pins: ["P1", "P2"], x: 430, y: 120, state: {} },
+        { id: "d_led", name: "LED Đỏ 5mm", category: "semiconductor", params: { subType: "led", vf: 2.0, rdsOn: 15, maxCurrent: 0.02 }, pins: ["A", "K"], x: 430, y: 260, state: {} }
+      ];
+      wires = [
+        { from: { compId: "d_src", pin: "POS" }, to: { compId: "d_sw", pin: "P1" } },
+        { from: { compId: "d_sw", pin: "P2" }, to: { compId: "d_res", pin: "P1" } },
+        { from: { compId: "d_res", pin: "P2" }, to: { compId: "d_led", pin: "A" } },
+        { from: { compId: "d_led", pin: "K" }, to: { compId: "d_src", pin: "NEG" } }
+      ];
+      selectedCompId = "d_res";
+      runAndRender();
+      showToast("Đã nạp mạch mẫu — thử click đúp vào công tắc!");
+    }
+
+    async function saveProjectToSheet() {
+      const projectName = document.getElementById("project-name").value.trim() || "Untitled_Project";
+      if (components.length === 0) return showToast("Chưa có linh kiện nào để lưu!", true);
+
+      try {
+        showToast("Đang gửi dữ liệu lên Google Sheets...");
+        const res = await fetch(`${API_BASE_URL}/api/projects/save`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectName, components, wires })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          showToast(`Đã lưu BOM vào sheet: ${data.sheetTitle}`);
+        } else {
+          showToast(data.error || "Lỗi khi lưu dự án", true);
+        }
+      } catch (err) {
+        showToast("Không kết nối được Backend Render (kiểm tra API_BASE_URL)", true);
+      }
+    }
+
+    renderPalette();
+    loadDemoCircuit();
+  </script>
+</body>
+</html>

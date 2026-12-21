@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Thư viện linh kiện — Kem Circuit Lab</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-6">
+  <div class="max-w-4xl mx-auto">
+    <div class="flex items-center justify-between mb-6">
+      <h1 class="text-2xl font-bold text-sky-400">Component Library Builder</h1>
+      <a href="index.html" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">← Quay lại Workbench</a>
+    </div>
+
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 mb-6">
+      <h2 class="text-lg font-semibold mb-4">1. Chọn loại linh kiện</h2>
+      <div id="radio-group" class="grid grid-cols-2 md:grid-cols-3 gap-3 mb-6"></div>
+
+      <h2 class="text-lg font-semibold mb-3">2. Thông số linh kiện</h2>
+      <form id="comp-form" class="space-y-4">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Tên linh kiện</label>
+          <input id="comp-name" required placeholder="VD: ESP32 DevKit V1 hoặc Điện trở 10kΩ"
+                 class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm focus:border-sky-500 outline-none" />
+        </div>
+
+        <div id="dynamic-fields" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+        <div id="custom-pins-wrap" class="hidden">
+          <label class="block text-xs text-slate-400 mb-1">Danh sách chân linh kiện (cách nhau bằng dấu phẩy)</label>
+          <input id="comp-pins"
+                 class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono focus:border-sky-500 outline-none" />
+        </div>
+
+        <button type="submit" class="px-5 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm">
+          + Lưu linh kiện vào Thư viện
+        </button>
+      </form>
+    </div>
+
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-6">
+      <h2 class="text-lg font-semibold mb-4">Danh sách linh kiện hiện có</h2>
+      <div id="library-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+    </div>
+  </div>
+
+  <script src="js/schema.js"></script>
+  <script>
+    let currentCategory = "passive";
+    const getLibrary = () => JSON.parse(localStorage.getItem("kcl_library") || "null") || DEFAULT_LIBRARY;
+    const saveLibrary = (lib) => localStorage.setItem("kcl_library", JSON.stringify(lib));
+
+    function renderRadios() {
+      const container = document.getElementById("radio-group");
+      container.innerHTML = Object.entries(COMPONENT_SCHEMAS).map(([key, cfg]) => `
+        <label class="flex items-center gap-2 p-3 rounded-lg border cursor-pointer text-sm
+          ${currentCategory === key ? 'border-sky-500 bg-sky-500/10' : 'border-slate-700 bg-slate-950'}">
+          <input type="radio" name="category" value="${key}" ${currentCategory === key ? 'checked' : ''} class="accent-sky-400"/>
+          <span>${cfg.label}</span>
+        </label>
+      `).join("");
+      container.querySelectorAll("input").forEach(el => {
+        el.onchange = (e) => { currentCategory = e.target.value; renderRadios(); renderDynamicFields(); };
+      });
+    }
+
+    function renderDynamicFields() {
+      const cfg = COMPONENT_SCHEMAS[currentCategory];
+      const box = document.getElementById("dynamic-fields");
+      box.innerHTML = cfg.fields.map(f => {
+        if (f.type === "select") {
+          return `<div>
+            <label class="block text-xs text-slate-400 mb-1">${f.label}</label>
+            <select data-key="${f.key}" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
+              ${f.options.map(o => `<option value="${o}" ${o === f.default ? 'selected' : ''}>${o}</option>`).join("")}
+            </select>
+          </div>`;
+        }
+        return `<div>
+          <label class="block text-xs text-slate-400 mb-1">${f.label}</label>
+          <input type="${f.type}" step="${f.step || 'any'}" value="${f.default}" data-key="${f.key}"
+                 class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm"/>
+        </div>`;
+      }).join("");
+
+      const pinWrap = document.getElementById("custom-pins-wrap");
+      const pinInput = document.getElementById("comp-pins");
+      if (cfg.allowCustomPins) {
+        pinWrap.classList.remove("hidden");
+        pinInput.placeholder = cfg.customPinPlaceholder || "";
+        pinInput.value = cfg.defaultPins.join(", ");
+      } else {
+        pinWrap.classList.add("hidden");
+      }
+    }
+
+    function renderLibrary() {
+      const list = document.getElementById("library-list");
+      list.innerHTML = getLibrary().map(c => `
+        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800 flex justify-between items-center">
+          <div>
+            <div class="font-medium text-sm">${c.name}</div>
+            <div class="text-xs text-slate-400">${c.category} • Chân: ${c.pins.join(", ")}</div>
+          </div>
+          <span class="text-xs px-2 py-1 rounded bg-slate-800 text-sky-400">${c.params.subType || "IC"}</span>
+        </div>
+      `).join("");
+    }
+
+    document.getElementById("comp-form").onsubmit = (e) => {
+      e.preventDefault();
+      const cfg = COMPONENT_SCHEMAS[currentCategory];
+      const params = {};
+      document.querySelectorAll("#dynamic-fields [data-key]").forEach(el => {
+        params[el.dataset.key] = el.type === "number" ? Number(el.value) : el.value;
+      });
+      const pins = cfg.allowCustomPins
+        ? document.getElementById("comp-pins").value.split(",").map(s => s.trim()).filter(Boolean)
+        : cfg.defaultPins;
+
+      const newComp = {
+        id: "c_" + Date.now(),
+        name: document.getElementById("comp-name").value.trim(),
+        category: currentCategory,
+        params,
+        pins
+      };
+      const lib = getLibrary();
+      lib.push(newComp);
+      saveLibrary(lib);
+      renderLibrary();
+      e.target.reset();
+      renderDynamicFields();
+    };
+
+    renderRadios();
+    renderDynamicFields();
+    renderLibrary();
+  </script>
+</body>
+</html>
