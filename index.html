@@ -231,7 +231,18 @@
       if (!comp) return { x: 0, y: 0 };
       const visual = getComponentVisual(comp);
       const pinObj = visual.pinCoords.find(p => p.name === pinName) || { x: 0, y: 0 };
-      return { x: comp.x + pinObj.x, y: comp.y + pinObj.y };
+    
+      // Xoay tọa độ chân pin quanh tâm linh kiện
+      const angle = ((comp.rotation || 0) * Math.PI) / 180;
+      const cx = visual.width / 2;
+      const cy = visual.height / 2;
+      const dx = pinObj.x - cx;
+      const dy = pinObj.y - cy;
+    
+      return {
+        x: comp.x + cx + (dx * Math.cos(angle) - dy * Math.sin(angle)),
+        y: comp.y + cy + (dx * Math.sin(angle) + dy * Math.cos(angle))
+      };
     }
 
     function bezierPath(x1, y1, x2, y2) {
