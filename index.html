@@ -481,7 +481,16 @@
             ${res.blown ? `<div class="col-span-2 text-red-400 font-semibold">⚠ ${res.reason}</div>` : ""}
           </div>
         ` : `<div class="text-[11px] text-slate-500 mb-3">Bấm "Chạy mô phỏng" để tính toán.</div>`}
-
+        ${comp.category === "switch" ? `
+          <button onclick="toggleSwitchById('${comp.id}')"
+            class="w-full py-1.5 mb-3 rounded-lg text-xs font-semibold border transition ${
+              comp.state?.closed
+                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/30'
+                : 'bg-amber-500/20 border-amber-500/50 text-amber-300 hover:bg-amber-500/30'
+            }">
+            Trạng thái: ${comp.state?.closed ? 'ĐANG ĐÓNG (Bấm để Mở)' : 'ĐANG MỞ (Bấm để Đóng)'}
+          </button>
+        ` : ""}
         <div class="space-y-2 border-t border-slate-800 pt-2.5 mb-3">
           <div class="text-[10px] font-semibold text-slate-400 uppercase">Chỉnh thông số linh kiện</div>
           ${editFieldsHtml}
