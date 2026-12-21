@@ -206,12 +206,13 @@
         const flow = isSimActive ? simResults.wireFlows?.[idx] : null;
 
         return `
-          <g onclick="removeWire(${idx})">
-            <path d="${d}" stroke="${flow?.active ? '#0ea5e9' : '#334155'}" stroke-width="2.5" fill="none" class="wire-path" />
-            ${flow?.active ? `
-              <path d="${d}" stroke="#fde047" stroke-width="2.5" fill="none"
-                    class="${flow.direction >= 0 ? 'wire-flow-fwd' : 'wire-flow-rev'} pointer-events-none" />
-            ` : ""}
+          <g transform="translate(${comp.x}, ${comp.y})" class="cursor-move"
+             onmousedown="startDragComp(event, '${comp.id}')">
+            ${isBlown ? `<rect x="-8" y="-8" width="${visual.width + 16}" height="${visual.height + 16}" rx="10" fill="rgba(239,68,68,0.12)" stroke="#ef4444" stroke-width="2" class="comp-fault-ring" />` : ""}
+            ${isSelected ? `<rect x="-5" y="-5" width="${visual.width + 10}" height="${visual.height + 10}" rx="8" fill="none" stroke="#38bdf8" stroke-dasharray="4 3" stroke-width="1.5" />` : ""}
+            ${visual.svg}
+            ${isBlown ? `<text x="${visual.width / 2}" y="-12" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold">⚠ HỎNG</text>` : ""}
+            ${pinsHtml}
           </g>
         `;
       }).join("");
@@ -260,43 +261,52 @@
     function startDragComp(e, compId) {
       if (e.target.classList.contains("pin-dot")) return;
       e.stopPropagation();
-
-      // Nếu linh kiện chưa nằm trong nhóm chọn -> chọn riêng nó (trừ khi giữ Shift)
+    
       if (!selectedIds.includes(compId)) {
         selectedIds = e.shiftKey ? [...selectedIds, compId] : [compId];
       }
-
+    
       const rect = svg.getBoundingClientRect();
       const initialPositions = {};
       selectedIds.forEach(id => {
         const c = components.find(item => item.id === id);
         if (c) initialPositions[id] = { x: c.x, y: c.y };
       });
-
+    
       draggingGroup = {
         startMouseX: e.clientX - rect.left,
         startMouseY: e.clientY - rect.top,
+        clickedCompId: compId,
+        moved: false, // cờ kiểm tra có di chuyển chuột hay chỉ click
         initialPositions
       };
       renderWorkbench();
     }
-
+    
     svg.addEventListener("mousemove", (e) => {
       const rect = svg.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
-
+    
       if (draggingGroup) {
         const dx = mx - draggingGroup.startMouseX;
         const dy = my - draggingGroup.startMouseY;
-        Object.entries(draggingGroup.initialPositions).forEach(([id, pos]) => {
-          const c = components.find(item => item.id === id);
-          if (c) {
-            c.x = Math.round((pos.x + dx) / 10) * 10;
-            c.y = Math.round((pos.y + dy) / 10) * 10;
-          }
-        });
-        renderWorkbench();
+    
+        // Di chuyển quá 4px mới tính là kéo thả (drag)
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+          draggingGroup.moved = true;
+        }
+    
+        if (draggingGroup.moved) {
+          Object.entries(draggingGroup.initialPositions).forEach(([id, pos]) => {
+            const c = components.find(item => item.id === id);
+            if (c) {
+              c.x = Math.round((pos.x + dx) / 10) * 10;
+              c.y = Math.round((pos.y + dy) / 10) * 10;
+            }
+          });
+          renderWorkbench();
+        }
       } else if (marquee) {
         const x = Math.min(mx, marquee.startX);
         const y = Math.min(my, marquee.startY);
@@ -306,8 +316,7 @@
         selBox.setAttribute("y", y);
         selBox.setAttribute("width", w);
         selBox.setAttribute("height", h);
-
-        // Tự động lọc các linh kiện giao với khung quét chọn
+    
         selectedIds = components.filter(c => {
           const v = getComponentVisual(c);
           return c.x < x + w && c.x + v.width > x && c.y < y + h && c.y + v.height > y;
@@ -318,15 +327,28 @@
           stroke="#fbbf24" stroke-width="2" stroke-dasharray="5 4" fill="none" pointer-events="none" />`;
       }
     });
-
+    
     window.addEventListener("mouseup", () => {
+      // Nếu chỉ click (không kéo) vào công tắc -> bật/tắt trạng thái
+      if (draggingGroup && !draggingGroup.moved && draggingGroup.clickedCompId) {
+        toggleSwitchById(draggingGroup.clickedCompId);
+      }
+    
       draggingGroup = null;
       if (marquee) {
         marquee = null;
         selBox.classList.add("hidden");
       }
     });
-
+    
+    function toggleSwitchById(compId) {
+      const comp = components.find(c => c.id === compId);
+      if (!comp) return;
+      if (comp.category === "switch") {
+        comp.state = { ...comp.state, closed: !comp.state?.closed };
+        if (isSimActive) runAndRender(); else renderWorkbench();
+      }
+    }
     function handlePinClick(e, compId, pinName) {
       e.stopPropagation();
       const pos = getAbsolutePinPos(compId, pinName);
