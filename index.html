@@ -204,7 +204,29 @@
         const p2 = getAbsolutePinPos(w.to.compId, w.to.pin);
         const d = bezierPath(p1.x, p1.y, p2.x, p2.y);
         const flow = isSimActive ? simResults.wireFlows?.[idx] : null;
-
+    
+        return `
+          <g onclick="removeWire(${idx})">
+            <path d="${d}" stroke="${flow?.active ? '#0ea5e9' : '#334155'}" stroke-width="2.5" fill="none" class="wire-path" />
+            ${flow?.active ? `
+              <path d="${d}" stroke="#fde047" stroke-width="2.5" fill="none"
+                    class="${flow.direction >= 0 ? 'wire-flow-fwd' : 'wire-flow-rev'} pointer-events-none" />
+            ` : ""}
+          </g>
+        `;
+      }).join("");
+    
+      // 2. Vẽ linh kiện + khung chọn + cảnh báo hỏng
+      compsLayer.innerHTML = components.map(comp => {
+        const visual = getComponentVisual(comp);
+        const isSelected = selectedIds.includes(comp.id);
+        const isBlown = !!comp.state?.blown;
+        const pinsHtml = visual.pinCoords.map(p => `
+          <circle cx="${p.x}" cy="${p.y}" r="5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5"
+                  class="pin-dot" data-comp="${comp.id}" data-pin="${p.name}"
+                  onclick="handlePinClick(event, '${comp.id}', '${p.name}')" />
+        `).join("");
+    
         return `
           <g transform="translate(${comp.x}, ${comp.y})" class="cursor-move"
              onmousedown="startDragComp(event, '${comp.id}')">
@@ -216,31 +238,7 @@
           </g>
         `;
       }).join("");
-
-      // 2. Vẽ linh kiện + khung chọn + cảnh báo hỏng
-      compsLayer.innerHTML = components.map(comp => {
-        const visual = getComponentVisual(comp);
-        const isSelected = selectedIds.includes(comp.id);
-        const isBlown = !!comp.state?.blown;
-        const pinsHtml = visual.pinCoords.map(p => `
-          <circle cx="${p.x}" cy="${p.y}" r="5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5"
-                  class="pin-dot" data-comp="${comp.id}" data-pin="${p.name}"
-                  onclick="handlePinClick(event, '${comp.id}', '${p.name}')" />
-        `).join("");
-
-        return `
-          <g transform="translate(${comp.x}, ${comp.y})" class="cursor-move"
-             onmousedown="startDragComp(event, '${comp.id}')"
-             ondblclick="toggleSwitch(event, '${comp.id}')">
-            ${isBlown ? `<rect x="-8" y="-8" width="${visual.width + 16}" height="${visual.height + 16}" rx="10" fill="rgba(239,68,68,0.12)" stroke="#ef4444" stroke-width="2" class="comp-fault-ring" />` : ""}
-            ${isSelected ? `<rect x="-5" y="-5" width="${visual.width + 10}" height="${visual.height + 10}" rx="8" fill="none" stroke="#38bdf8" stroke-dasharray="4 3" stroke-width="1.5" />` : ""}
-            ${visual.svg}
-            ${isBlown ? `<text x="${visual.width / 2}" y="-12" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold">⚠ HỎNG</text>` : ""}
-            ${pinsHtml}
-          </g>
-        `;
-      }).join("");
-
+    
       renderInspector();
     }
 
