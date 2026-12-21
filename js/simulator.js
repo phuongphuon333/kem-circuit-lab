@@ -47,26 +47,23 @@ function runSimulation(components, wires) {
   const uf = new UnionFind();
   wires.forEach(w => uf.union(`${w.from.compId}:${w.from.pin}`, `${w.to.compId}:${w.to.pin}`));
 
-  // Chọn chân NEG của nguồn điện đầu tiên làm Node 0 (GND)
   const sources = components.filter(c => c.category === "source");
   if (sources.length === 0) {
-    return { ok: false, message: "Chưa có Nguồn điện trong mạch.", nodeVoltages: {}, compResults: {} };
+    return { ok: false, message: "Chưa có Nguồn điện trong mạch.", compResults: {}, wireFlows: [], warnings: [] };
   }
 
   const gndPinKey = `${sources[0].id}:${sources[0].pins[1] || "NEG"}`;
   const gndRoot = uf.find(gndPinKey);
 
-  // Ánh xạ các node khác GND sang chỉ số 0..N-1
   const nodeMap = new Map();
   let nodeCount = 0;
   const getNode = (compId, pin) => {
     const root = uf.find(`${compId}:${pin}`);
-    if (root === gndRoot) return -1; // GND
+    if (root === gndRoot) return -1;
     if (!nodeMap.has(root)) nodeMap.set(root, nodeCount++);
     return nodeMap.get(root);
   };
 
-  // Đảm bảo tất cả chân đều có trong nodeMap
   components.forEach(c => (c.pins || []).forEach(p => getNode(c.id, p)));
 
   const m = sources.length;
@@ -74,7 +71,6 @@ function runSimulation(components, wires) {
   const A = Array.from({ length: size }, () => new Array(size).fill(0));
   const z = new Array(size).fill(0);
 
-  // Đặt độ dẫn nhỏ Gmin chống ma trận suy biến (floating node)
   for (let i = 0; i < nodeCount; i++) A[i][i] += 1e-9;
 
   const stampResistor = (n1, n2, R) => {
@@ -84,7 +80,6 @@ function runSimulation(components, wires) {
     if (n1 >= 0 && n2 >= 0) { A[n1][n2] -= g; A[n2][n1] -= g; }
   };
 
-  // Đưa các linh kiện vào ma trận MNA
   components.forEach(c => {
     const n1 = getNode(c.id, c.pins[0]);
     const n2 = getNode(c.id, c.pins[1]);
@@ -94,12 +89,10 @@ function runSimulation(components, wires) {
     } else if (c.category === "switch") {
       stampResistor(n1, n2, c.state?.closed ? 0.05 : 1e9);
     } else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
-      // Mô hình gần đúng tuyến tính cho LED/Diode
       stampResistor(n1, n2, Number(c.params.rdsOn) || 50);
     }
   });
 
-  // Đưa nguồn áp vào ma trận MNA
   sources.forEach((s, idx) => {
     const nPos = getNode(s.id, s.pins[0] || "POS");
     const nNeg = getNode(s.id, s.pins[1] || "NEG");
@@ -111,7 +104,6 @@ function runSimulation(components, wires) {
 
   const x = solveLinearSystem(A, z);
 
-  // Thu thập điện áp nút & tính dòng điện / công suất từng linh kiện
   const getV = (compId, pin) => {
     const idx = getNode(compId, pin);
     return idx === -1 ? 0 : x[idx];
@@ -119,24 +111,53 @@ function runSimulation(components, wires) {
 
   const compResults = {};
   const warnings = [];
+  const nodeHasCurrent = new Map();
 
-  components.forEach(c => {
+  // Tính kết quả & kiểm tra hỏng từng linh kiện
+  components.forEach((c, idx) => {
     const v1 = getV(c.id, c.pins[0]);
     const v2 = getV(c.id, c.pins[1]);
     const vDrop = v1 - v2;
     let current = 0;
     let power = 0;
+    let blown = false;
+    let reason = "";
 
-    if (c.category === "passive" && c.params.subType === "resistor") {
+    if (c.category === "source") {
+      // Dòng đi qua nguồn áp nằm ở phần tử cuối ma trận x
+      const sIdx = sources.findIndex(s => s.id === c.id);
+      current = sIdx >= 0 ? Math.abs(x[nodeCount + sIdx]) : 0;
+      power = Math.abs(vDrop * current);
+      const maxI = Number(c.params.maxCurrent) || 999;
+      if (current > maxI) {
+        blown = true;
+        reason = `Quá dòng nguồn (${current.toFixed(2)}A > ${maxI}A)`;
+        warnings.push(`${c.name}: ${reason}`);
+      }
+    } else if (c.category === "passive" && c.params.subType === "resistor") {
       const R = Number(c.params.value) || 1000;
       current = vDrop / R;
       power = current * current * R;
-      if (power > (c.params.powerRating || 0.25)) {
-        warnings.push(`${c.name} quá công suất (${power.toFixed(3)}W > ${c.params.powerRating}W)!`);
+      const pMax = Number(c.params.powerRating) || 0.25;
+      if (power > pMax) {
+        blown = true;
+        reason = `Cháy quá công suất (${power.toFixed(3)}W > ${pMax}W)`;
+        warnings.push(`${c.name}: ${reason}`);
+      }
+    } else if (c.category === "switch") {
+      current = c.state?.closed ? vDrop / 0.05 : 0;
+      power = Math.abs(vDrop * current);
+      const maxI = Number(c.params.maxCurrent) || 10;
+      if (Math.abs(current) > maxI) {
+        blown = true;
+        reason = `Quá tải tiếp điểm (${Math.abs(current).toFixed(2)}A > ${maxI}A)`;
+        warnings.push(`${c.name}: ${reason}`);
       }
     } else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
       const vf = Number(c.params.vf) || 2.0;
       const rOn = Number(c.params.rdsOn) || 15;
+      const maxI = Number(c.params.maxCurrent) || 0.02;
+
       if (vDrop >= vf * 0.7) {
         current = Math.max(0, (vDrop - vf * 0.5) / rOn);
         c.state = { ...c.state, on: current > 0.001 };
@@ -144,10 +165,37 @@ function runSimulation(components, wires) {
         c.state = { ...c.state, on: false };
       }
       power = Math.abs(vDrop * current);
+      if (current > maxI) {
+        blown = true;
+        reason = `Cháy do quá dòng (${(current * 1000).toFixed(1)}mA > ${(maxI * 1000).toFixed(1)}mA)`;
+        warnings.push(`${c.name}: ${reason}`);
+      }
     }
 
-    compResults[c.id] = { v1, v2, vDrop, current, power };
+    c.state = { ...c.state, blown, faultReason: reason };
+    compResults[c.id] = { v1, v2, vDrop, current: Math.abs(current), power, blown, reason };
+
+    // Ghi nhận dòng chạy tại các node để tô hướng dây
+    if (Math.abs(current) > 0.0005) {
+      const r1 = uf.find(`${c.id}:${c.pins[0]}`);
+      const r2 = uf.find(`${c.id}:${c.pins[1]}`);
+      nodeHasCurrent.set(r1, Math.max(nodeHasCurrent.get(r1) || 0, Math.abs(current)));
+      nodeHasCurrent.set(r2, Math.max(nodeHasCurrent.get(r2) || 0, Math.abs(current)));
+    }
   });
 
-  return { ok: true, compResults, warnings, nodeCount };
+  // Xác định hướng dòng chảy trên từng sợi dây (dựa trên điện áp nút nguồn)
+  const wireFlows = wires.map(w => {
+    const vFrom = getV(w.from.compId, w.from.pin);
+    const vTo = getV(w.to.compId, w.to.pin);
+    const root = uf.find(`${w.from.compId}:${w.from.pin}`);
+    const iMag = nodeHasCurrent.get(root) || 0;
+    const isActive = iMag > 0.0005;
+
+    // Quy ước: dòng đi từ V cao sang V thấp; với cùng node, lấy theo thứ tự vẽ dây
+    const direction = vFrom >= vTo ? 1 : -1;
+    return { active: isActive, current: iMag, direction };
+  });
+
+  return { ok: true, compResults, wireFlows, warnings, nodeCount };
 }
