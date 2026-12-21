@@ -90,9 +90,11 @@
     <!-- CENTER: INTERACTIVE SVG WORKBENCH -->
     <main class="flex-1 relative canvas-grid overflow-hidden">
       <svg id="workbench-svg" class="w-full h-full">
-        <g id="wires-layer"></g>
-        <g id="temp-wire-layer"></g>
-        <g id="components-layer"></g>
+        <g id="viewport-layer">
+          <g id="wires-layer"></g>
+          <g id="temp-wire-layer"></g>
+          <g id="components-layer"></g>
+        </g>
         <rect id="selection-box" x="0" y="0" width="0" height="0"
               fill="rgba(56, 189, 248, 0.12)" stroke="#38bdf8" stroke-dasharray="4 3"
               stroke-width="1.2" class="hidden pointer-events-none" />
@@ -146,7 +148,47 @@
     const tempWireLayer = document.getElementById("temp-wire-layer");
     const compsLayer = document.getElementById("components-layer");
     const selBox = document.getElementById("selection-box");
-
+    const viewportLayer = document.getElementById("viewport-layer");
+    
+    // Trạng thái Zoom & Pan của vùng làm việc
+    let view = { x: 0, y: 0, scale: 1 };
+    let panning = null; // { startX, startY, originX, originY }
+    
+    function applyViewport() {
+      viewportLayer.setAttribute("transform", `translate(${view.x}, ${view.y}) scale(${view.scale})`);
+    }
+    
+    // Chuyển tọa độ chuột trên màn hình sang tọa độ bên trong vùng đặt linh kiện
+    function getWorldPos(e) {
+      const rect = svg.getBoundingClientRect();
+      return {
+        x: (e.clientX - rect.left - view.x) / view.scale,
+        y: (e.clientY - rect.top - view.y) / view.scale,
+        sx: e.clientX - rect.left,
+        sy: e.clientY - rect.top
+      };
+    }
+    
+    // Zoom tại đúng vị trí con trỏ chuột khi giữ Ctrl (Win) hoặc Cmd (Mac) + lăn chuột
+    svg.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+    
+      const rect = svg.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+    
+      const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89;
+      const newScale = Math.min(Math.max(view.scale * zoomFactor, 0.3), 3.0);
+    
+      // Giữ nguyên điểm dưới con trỏ chuột không bị nhảy khi zoom
+      view.x = mx - (mx - view.x) * (newScale / view.scale);
+      view.y = my - (my - view.y) * (newScale / view.scale);
+      view.scale = newScale;
+    
+      applyViewport();
+    }, { passive: false });
+    
     const getLibrary = () => JSON.parse(localStorage.getItem("kcl_library") || "null") || DEFAULT_LIBRARY;
 
     function showToast(msg, isErr = false) {
@@ -242,21 +284,36 @@
       renderInspector();
     }
 
-    // Bắt đầu quét chọn khi nhấn chuột vào nền trống SVG
+    // Nhấn giữ con lăn (button === 1) để Pan, nhấn chuột trái nền trống để quét chọn
     svg.addEventListener("mousedown", (e) => {
+      // 1. Nhấn giữ con lăn chuột (middle button)
+      if (e.button === 1) {
+        e.preventDefault();
+        panning = {
+          startX: e.clientX,
+          startY: e.clientY,
+          originX: view.x,
+          originY: view.y
+        };
+        svg.style.cursor = "grabbing";
+        return;
+      }
+    
+      // 2. Quét chọn vùng trống
       if (e.target !== svg && e.target.id !== "wires-layer") return;
-      const rect = svg.getBoundingClientRect();
-      marquee = { startX: e.clientX - rect.left, startY: e.clientY - rect.top };
+      const pos = getWorldPos(e);
+      marquee = { startX: pos.sx, startY: pos.sy, startWX: pos.x, startWY: pos.y };
       if (!e.shiftKey) selectedIds = [];
-      selBox.setAttribute("x", marquee.startX);
-      selBox.setAttribute("y", marquee.startY);
+      selBox.setAttribute("x", pos.sx);
+      selBox.setAttribute("y", pos.sy);
       selBox.setAttribute("width", 0);
       selBox.setAttribute("height", 0);
       selBox.classList.remove("hidden");
       renderWorkbench();
     });
-
+    
     function startDragComp(e, compId) {
+      if (e.button === 1) return; // Cho phép pan ngay cả khi con trỏ đang nằm trên linh kiện
       if (e.target.classList.contains("pin-dot")) return;
       e.stopPropagation();
     
@@ -264,7 +321,7 @@
         selectedIds = e.shiftKey ? [...selectedIds, compId] : [compId];
       }
     
-      const rect = svg.getBoundingClientRect();
+      const pos = getWorldPos(e);
       const initialPositions = {};
       selectedIds.forEach(id => {
         const c = components.find(item => item.id === id);
@@ -272,62 +329,78 @@
       });
     
       draggingGroup = {
-        startMouseX: e.clientX - rect.left,
-        startMouseY: e.clientY - rect.top,
+        startMouseX: pos.x,
+        startMouseY: pos.y,
         clickedCompId: compId,
-        moved: false, // cờ kiểm tra có di chuyển chuột hay chỉ click
+        moved: false,
         initialPositions
       };
       renderWorkbench();
     }
     
     svg.addEventListener("mousemove", (e) => {
-      const rect = svg.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
+      // Đang Pan bằng con lăn chuột
+      if (panning) {
+        view.x = panning.originX + (e.clientX - panning.startX);
+        view.y = panning.originY + (e.clientY - panning.startY);
+        applyViewport();
+        return;
+      }
+    
+      const pos = getWorldPos(e);
     
       if (draggingGroup) {
-        const dx = mx - draggingGroup.startMouseX;
-        const dy = my - draggingGroup.startMouseY;
+        const dx = pos.x - draggingGroup.startMouseX;
+        const dy = pos.y - draggingGroup.startMouseY;
     
-        // Di chuyển quá 4px mới tính là kéo thả (drag)
         if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
           draggingGroup.moved = true;
         }
     
         if (draggingGroup.moved) {
-          Object.entries(draggingGroup.initialPositions).forEach(([id, pos]) => {
+          Object.entries(draggingGroup.initialPositions).forEach(([id, p]) => {
             const c = components.find(item => item.id === id);
             if (c) {
-              c.x = Math.round((pos.x + dx) / 10) * 10;
-              c.y = Math.round((pos.y + dy) / 10) * 10;
+              c.x = Math.round((p.x + dx) / 10) * 10;
+              c.y = Math.round((p.y + dy) / 10) * 10;
             }
           });
           renderWorkbench();
         }
       } else if (marquee) {
-        const x = Math.min(mx, marquee.startX);
-        const y = Math.min(my, marquee.startY);
-        const w = Math.abs(mx - marquee.startX);
-        const h = Math.abs(my - marquee.startY);
-        selBox.setAttribute("x", x);
-        selBox.setAttribute("y", y);
-        selBox.setAttribute("width", w);
-        selBox.setAttribute("height", h);
+        // Vẽ khung quét theo tọa độ màn hình
+        const sx = Math.min(pos.sx, marquee.startX);
+        const sy = Math.min(pos.sy, marquee.startY);
+        const sw = Math.abs(pos.sx - marquee.startX);
+        const sh = Math.abs(pos.sy - marquee.startY);
+        selBox.setAttribute("x", sx);
+        selBox.setAttribute("y", sy);
+        selBox.setAttribute("width", sw);
+        selBox.setAttribute("height", sh);
+    
+        // Lọc linh kiện theo tọa độ thế giới (world)
+        const wx = Math.min(pos.x, marquee.startWX);
+        const wy = Math.min(pos.y, marquee.startWY);
+        const ww = Math.abs(pos.x - marquee.startWX);
+        const wh = Math.abs(pos.y - marquee.startWY);
     
         selectedIds = components.filter(c => {
           const v = getComponentVisual(c);
-          return c.x < x + w && c.x + v.width > x && c.y < y + h && c.y + v.height > y;
+          return c.x < wx + ww && c.x + v.width > wx && c.y < wy + wh && c.y + v.height > wy;
         }).map(c => c.id);
         renderWorkbench();
       } else if (pendingPin) {
-        tempWireLayer.innerHTML = `<path d="${bezierPath(pendingPin.x, pendingPin.y, mx, my)}"
+        tempWireLayer.innerHTML = `<path d="${bezierPath(pendingPin.x, pendingPin.y, pos.x, pos.y)}"
           stroke="#fbbf24" stroke-width="2" stroke-dasharray="5 4" fill="none" pointer-events="none" />`;
       }
     });
     
     window.addEventListener("mouseup", () => {
-      // Nếu chỉ click (không kéo) vào công tắc -> bật/tắt trạng thái
+      if (panning) {
+        panning = null;
+        svg.style.cursor = "";
+      }
+    
       if (draggingGroup && !draggingGroup.moved && draggingGroup.clickedCompId) {
         toggleSwitchById(draggingGroup.clickedCompId);
       }
