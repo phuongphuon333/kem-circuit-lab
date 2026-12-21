@@ -17,6 +17,31 @@
     .pin-dot:hover { r: 7; fill: #38bdf8; }
     .wire-path { cursor: pointer; transition: stroke-width 0.15s; }
     .wire-path:hover { stroke-width: 4; stroke: #f87171; }
+
+    /* Hiệu ứng hướng dòng điện chạy trên dây */
+    @keyframes flowForward {
+      to { stroke-dashoffset: -24; }
+    }
+    @keyframes flowBackward {
+      to { stroke-dashoffset: 24; }
+    }
+    .wire-flow-fwd {
+      stroke-dasharray: 6 6;
+      animation: flowForward 0.65s linear infinite;
+    }
+    .wire-flow-rev {
+      stroke-dasharray: 6 6;
+      animation: flowBackward 0.65s linear infinite;
+    }
+
+    /* Cảnh báo linh kiện hỏng */
+    @keyframes faultBlink {
+      0%, 100% { stroke-opacity: 1; }
+      50% { stroke-opacity: 0.25; }
+    }
+    .comp-fault-ring {
+      animation: faultBlink 0.7s ease-in-out infinite;
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 h-screen flex flex-col overflow-hidden select-none">
@@ -68,6 +93,9 @@
         <g id="wires-layer"></g>
         <g id="temp-wire-layer"></g>
         <g id="components-layer"></g>
+        <rect id="selection-box" x="0" y="0" width="0" height="0"
+              fill="rgba(56, 189, 248, 0.12)" stroke="#38bdf8" stroke-dasharray="4 3"
+              stroke-width="1.2" class="hidden pointer-events-none" />
       </svg>
 
       <!-- Floating Toast -->
@@ -75,19 +103,20 @@
     </main>
 
     <!-- RIGHT: INSPECTOR & SIMULATION RESULTS -->
-    <aside class="w-72 border-l border-slate-800 bg-slate-900/60 p-4 flex flex-col shrink-0 overflow-y-auto no-scrollbar">
+    <aside class="w-76 w-72 border-l border-slate-800 bg-slate-900/60 p-4 flex flex-col shrink-0 overflow-y-auto no-scrollbar">
       <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Thông số & Mô phỏng</div>
 
-      <div id="warnings-box" class="hidden mb-3 p-2.5 rounded-lg bg-red-500/10 border border-red-500/40 text-xs text-red-300 space-y-1"></div>
+      <div id="warnings-box" class="hidden mb-3 p-2.5 rounded-lg bg-red-500/15 border border-red-500/50 text-xs text-red-300 space-y-1"></div>
 
       <div id="inspector-box" class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-xs text-slate-400 mb-4">
-        Chọn một linh kiện trên bàn mạch để xem điện áp, dòng điện, công suất hoặc xóa.
+        Chọn một hoặc quét chọn nhiều linh kiện trên bàn mạch để xem/chỉnh thông số.
       </div>
 
       <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Hướng dẫn nhanh</div>
       <ul class="text-[11px] text-slate-400 space-y-1.5 list-disc pl-4">
-        <li><b>Kéo thả:</b> Giữ chuột vào thân linh kiện để di chuyển.</li>
-        <li><b>Nối dây:</b> Bấm vào chấm tròn (chân pin) thứ 1 → bấm tiếp chân pin thứ 2.</li>
+        <li><b>Quét chọn:</b> Kéo chuột ở vùng nền trống để chọn nhiều linh kiện.</li>
+        <li><b>Kéo thả:</b> Giữ chuột vào 1 linh kiện đã chọn để di chuyển cả nhóm.</li>
+        <li><b>Nối dây:</b> Bấm vào chấm tròn (chân pin) thứ 1 → bấm chân pin thứ 2.</li>
         <li><b>Xóa dây:</b> Bấm thẳng vào sợi dây muốn xóa.</li>
         <li><b>Bật/tắt công tắc:</b> Click đúp vào ký hiệu công tắc.</li>
       </ul>
@@ -99,22 +128,24 @@
   <script src="js/renderer.js"></script>
   <script src="js/simulator.js"></script>
   <script>
-    // URL Backend Render của Kem (đổi lại khi deploy xong)
     const API_BASE_URL = "https://kem-circuit-lab-backend.onrender.com";
 
     let components = [];
     let wires = [];
-    let selectedCompId = null;
-    let simResults = { compResults: {}, warnings: [] };
+    let selectedIds = []; // Hỗ trợ chọn nhiều linh kiện
+    let isSimActive = false;
+    let simResults = { compResults: {}, wireFlows: [], warnings: [] };
 
-    // Trạng thái kéo thả linh kiện & nối dây
-    let dragging = null; // { comp, offsetX, offsetY }
-    let pendingPin = null; // { compId, pin, x, y }
+    // Trạng thái thao tác chuột
+    let draggingGroup = null; // { startMouseX, startMouseY, initialPositions: { id: {x, y} } }
+    let marquee = null;       // { startX, startY }
+    let pendingPin = null;    // { compId, pin, x, y }
 
     const svg = document.getElementById("workbench-svg");
     const wiresLayer = document.getElementById("wires-layer");
     const tempWireLayer = document.getElementById("temp-wire-layer");
     const compsLayer = document.getElementById("components-layer");
+    const selBox = document.getElementById("selection-box");
 
     const getLibrary = () => JSON.parse(localStorage.getItem("kcl_library") || "null") || DEFAULT_LIBRARY;
 
@@ -149,7 +180,7 @@
         state: item.category === "switch" ? { closed: true } : {}
       };
       components.push(newComp);
-      selectedCompId = newComp.id;
+      selectedIds = [newComp.id];
       renderWorkbench();
     }
 
@@ -167,19 +198,29 @@
     }
 
     function renderWorkbench() {
-      // 1. Vẽ dây nối
+      // 1. Vẽ dây nối + hiệu ứng hướng dòng điện
       wiresLayer.innerHTML = wires.map((w, idx) => {
         const p1 = getAbsolutePinPos(w.from.compId, w.from.pin);
         const p2 = getAbsolutePinPos(w.to.compId, w.to.pin);
-        return `<path d="${bezierPath(p1.x, p1.y, p2.x, p2.y)}"
-                      stroke="#38bdf8" stroke-width="2.5" fill="none" class="wire-path"
-                      onclick="removeWire(${idx})" />`;
+        const d = bezierPath(p1.x, p1.y, p2.x, p2.y);
+        const flow = isSimActive ? simResults.wireFlows?.[idx] : null;
+
+        return `
+          <g onclick="removeWire(${idx})">
+            <path d="${d}" stroke="${flow?.active ? '#0ea5e9' : '#334155'}" stroke-width="2.5" fill="none" class="wire-path" />
+            ${flow?.active ? `
+              <path d="${d}" stroke="#fde047" stroke-width="2.5" fill="none"
+                    class="${flow.direction >= 0 ? 'wire-flow-fwd' : 'wire-flow-rev'} pointer-events-none" />
+            ` : ""}
+          </g>
+        `;
       }).join("");
 
-      // 2. Vẽ linh kiện
+      // 2. Vẽ linh kiện + khung chọn + cảnh báo hỏng
       compsLayer.innerHTML = components.map(comp => {
         const visual = getComponentVisual(comp);
-        const isSelected = comp.id === selectedCompId;
+        const isSelected = selectedIds.includes(comp.id);
+        const isBlown = !!comp.state?.blown;
         const pinsHtml = visual.pinCoords.map(p => `
           <circle cx="${p.x}" cy="${p.y}" r="5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5"
                   class="pin-dot" data-comp="${comp.id}" data-pin="${p.name}"
@@ -188,10 +229,12 @@
 
         return `
           <g transform="translate(${comp.x}, ${comp.y})" class="cursor-move"
-             onmousedown="startDrag(event, '${comp.id}')"
+             onmousedown="startDragComp(event, '${comp.id}')"
              ondblclick="toggleSwitch(event, '${comp.id}')">
-            ${isSelected ? `<rect x="-6" y="-6" width="${visual.width + 12}" height="${visual.height + 12}" rx="8" fill="none" stroke="#38bdf8" stroke-dasharray="4 3" stroke-width="1.5" />` : ""}
+            ${isBlown ? `<rect x="-8" y="-8" width="${visual.width + 16}" height="${visual.height + 16}" rx="10" fill="rgba(239,68,68,0.12)" stroke="#ef4444" stroke-width="2" class="comp-fault-ring" />` : ""}
+            ${isSelected ? `<rect x="-5" y="-5" width="${visual.width + 10}" height="${visual.height + 10}" rx="8" fill="none" stroke="#38bdf8" stroke-dasharray="4 3" stroke-width="1.5" />` : ""}
             ${visual.svg}
+            ${isBlown ? `<text x="${visual.width / 2}" y="-12" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold">⚠ HỎNG</text>` : ""}
             ${pinsHtml}
           </g>
         `;
@@ -200,15 +243,40 @@
       renderInspector();
     }
 
-    function startDrag(e, compId) {
-      if (e.target.classList.contains("pin-dot")) return;
-      selectedCompId = compId;
-      const comp = components.find(c => c.id === compId);
+    // Bắt đầu quét chọn khi nhấn chuột vào nền trống SVG
+    svg.addEventListener("mousedown", (e) => {
+      if (e.target !== svg && e.target.id !== "wires-layer") return;
       const rect = svg.getBoundingClientRect();
-      dragging = {
-        comp,
-        offsetX: e.clientX - rect.left - comp.x,
-        offsetY: e.clientY - rect.top - comp.y
+      marquee = { startX: e.clientX - rect.left, startY: e.clientY - rect.top };
+      if (!e.shiftKey) selectedIds = [];
+      selBox.setAttribute("x", marquee.startX);
+      selBox.setAttribute("y", marquee.startY);
+      selBox.setAttribute("width", 0);
+      selBox.setAttribute("height", 0);
+      selBox.classList.remove("hidden");
+      renderWorkbench();
+    });
+
+    function startDragComp(e, compId) {
+      if (e.target.classList.contains("pin-dot")) return;
+      e.stopPropagation();
+
+      // Nếu linh kiện chưa nằm trong nhóm chọn -> chọn riêng nó (trừ khi giữ Shift)
+      if (!selectedIds.includes(compId)) {
+        selectedIds = e.shiftKey ? [...selectedIds, compId] : [compId];
+      }
+
+      const rect = svg.getBoundingClientRect();
+      const initialPositions = {};
+      selectedIds.forEach(id => {
+        const c = components.find(item => item.id === id);
+        if (c) initialPositions[id] = { x: c.x, y: c.y };
+      });
+
+      draggingGroup = {
+        startMouseX: e.clientX - rect.left,
+        startMouseY: e.clientY - rect.top,
+        initialPositions
       };
       renderWorkbench();
     }
@@ -218,9 +286,32 @@
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
 
-      if (dragging) {
-        dragging.comp.x = Math.round((mx - dragging.offsetX) / 10) * 10;
-        dragging.comp.y = Math.round((my - dragging.offsetY) / 10) * 10;
+      if (draggingGroup) {
+        const dx = mx - draggingGroup.startMouseX;
+        const dy = my - draggingGroup.startMouseY;
+        Object.entries(draggingGroup.initialPositions).forEach(([id, pos]) => {
+          const c = components.find(item => item.id === id);
+          if (c) {
+            c.x = Math.round((pos.x + dx) / 10) * 10;
+            c.y = Math.round((pos.y + dy) / 10) * 10;
+          }
+        });
+        renderWorkbench();
+      } else if (marquee) {
+        const x = Math.min(mx, marquee.startX);
+        const y = Math.min(my, marquee.startY);
+        const w = Math.abs(mx - marquee.startX);
+        const h = Math.abs(my - marquee.startY);
+        selBox.setAttribute("x", x);
+        selBox.setAttribute("y", y);
+        selBox.setAttribute("width", w);
+        selBox.setAttribute("height", h);
+
+        // Tự động lọc các linh kiện giao với khung quét chọn
+        selectedIds = components.filter(c => {
+          const v = getComponentVisual(c);
+          return c.x < x + w && c.x + v.width > x && c.y < y + h && c.y + v.height > y;
+        }).map(c => c.id);
         renderWorkbench();
       } else if (pendingPin) {
         tempWireLayer.innerHTML = `<path d="${bezierPath(pendingPin.x, pendingPin.y, mx, my)}"
@@ -228,7 +319,13 @@
       }
     });
 
-    window.addEventListener("mouseup", () => { dragging = null; });
+    window.addEventListener("mouseup", () => {
+      draggingGroup = null;
+      if (marquee) {
+        marquee = null;
+        selBox.classList.add("hidden");
+      }
+    });
 
     function handlePinClick(e, compId, pinName) {
       e.stopPropagation();
@@ -246,37 +343,51 @@
         }
         pendingPin = null;
         tempWireLayer.innerHTML = "";
-        runAndRender();
+        if (isSimActive) runAndRender(); else renderWorkbench();
       }
     }
 
     function removeWire(idx) {
       wires.splice(idx, 1);
-      runAndRender();
+      if (isSimActive) runAndRender(); else renderWorkbench();
     }
 
     function toggleSwitch(e, compId) {
       const comp = components.find(c => c.id === compId);
       if (comp && comp.category === "switch") {
         comp.state = { ...comp.state, closed: !comp.state?.closed };
-        runAndRender();
+        if (isSimActive) runAndRender(); else renderWorkbench();
       }
     }
 
     function deleteSelected() {
-      if (!selectedCompId) return;
-      components = components.filter(c => c.id !== selectedCompId);
-      wires = wires.filter(w => w.from.compId !== selectedCompId && w.to.compId !== selectedCompId);
-      selectedCompId = null;
-      runAndRender();
+      if (selectedIds.length === 0) return;
+      const delSet = new Set(selectedIds);
+      components = components.filter(c => !delSet.has(c.id));
+      wires = wires.filter(w => !delSet.has(w.from.compId) && !delSet.has(w.to.compId));
+      selectedIds = [];
+      if (isSimActive) runAndRender(); else renderWorkbench();
+    }
+
+    function updateCompParam(compId, key, value, isNumber) {
+      const comp = components.find(c => c.id === compId);
+      if (!comp) return;
+      if (key === "__name") {
+        comp.name = value;
+      } else {
+        comp.params[key] = isNumber ? Number(value) : value;
+      }
+      if (isSimActive) runAndRender(); else renderWorkbench();
     }
 
     function runAndRender() {
+      isSimActive = true;
       simResults = runSimulation(components, wires);
       const warnBox = document.getElementById("warnings-box");
       if (simResults.warnings && simResults.warnings.length > 0) {
         warnBox.classList.remove("hidden");
-        warnBox.innerHTML = simResults.warnings.map(w => `<div>⚠ ${w}</div>`).join("");
+        warnBox.innerHTML = `<div class="font-bold text-red-400 mb-1">Phát hiện linh kiện hỏng / quá tải:</div>` +
+          simResults.warnings.map(w => `<div>• ${w}</div>`).join("");
       } else {
         warnBox.classList.add("hidden");
       }
@@ -286,24 +397,74 @@
 
     function renderInspector() {
       const box = document.getElementById("inspector-box");
-      const comp = components.find(c => c.id === selectedCompId);
-      if (!comp) {
-        box.innerHTML = `Chọn một linh kiện trên bàn mạch để xem <b>V / I / P</b> hoặc xóa.`;
+      if (selectedIds.length === 0) {
+        box.innerHTML = `Chọn một hoặc quét chọn nhiều linh kiện trên bàn mạch để xem/chỉnh thông số.`;
         return;
       }
-      const res = simResults.compResults?.[comp.id];
+
+      if (selectedIds.length > 1) {
+        box.innerHTML = `
+          <div class="font-semibold text-sm text-sky-400 mb-1">Đã chọn ${selectedIds.length} linh kiện</div>
+          <div class="text-[11px] text-slate-400 mb-3">Giữ chuột vào một linh kiện bất kỳ trong nhóm để kéo di chuyển cùng lúc.</div>
+          <button onclick="deleteSelected()" class="w-full py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs">
+            Xóa ${selectedIds.length} linh kiện đã chọn
+          </button>
+        `;
+        return;
+      }
+
+      const comp = components.find(c => c.id === selectedIds[0]);
+      if (!comp) return;
+      const res = isSimActive ? simResults.compResults?.[comp.id] : null;
+      const schema = COMPONENT_SCHEMAS[comp.category];
+
+      const editFieldsHtml = schema ? schema.fields.map(f => {
+        const val = comp.params[f.key] ?? f.default;
+        if (f.type === "select") {
+          return `
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-0.5">${f.label}</label>
+              <select onchange="updateCompParam('${comp.id}', '${f.key}', this.value, false)"
+                      class="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-[11px]">
+                ${f.options.map(o => `<option value="${o}" ${o === val ? 'selected' : ''}>${o}</option>`).join("")}
+              </select>
+            </div>
+          `;
+        }
+        return `
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">${f.label}</label>
+            <input type="${f.type}" step="${f.step || 'any'}" value="${val}"
+                   onchange="updateCompParam('${comp.id}', '${f.key}', this.value, ${f.type === 'number'})"
+                   class="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-[11px] focus:border-sky-500 outline-none" />
+          </div>
+        `;
+      }).join("") : "";
+
       box.innerHTML = `
-        <div class="font-semibold text-sm text-sky-400 mb-1">${comp.name}</div>
+        <div class="mb-2">
+          <label class="block text-[10px] text-slate-500 mb-0.5">Tên hiển thị</label>
+          <input value="${comp.name}" onchange="updateCompParam('${comp.id}', '__name', this.value, false)"
+                 class="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs font-semibold text-sky-400 outline-none focus:border-sky-500" />
+        </div>
         <div class="text-[11px] text-slate-400 mb-2">Loại: ${comp.category} • Chân: ${comp.pins.join(", ")}</div>
+
         ${res ? `
-          <div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-900 p-2 rounded-lg mb-3">
+          <div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-900 p-2 rounded-lg mb-3 ${res.blown ? 'border border-red-500/60' : ''}">
             <div><span class="text-slate-500">V1:</span> <b class="text-slate-200">${res.v1.toFixed(2)} V</b></div>
             <div><span class="text-slate-500">V2:</span> <b class="text-slate-200">${res.v2.toFixed(2)} V</b></div>
             <div><span class="text-slate-500">ΔV:</span> <b class="text-amber-300">${res.vDrop.toFixed(2)} V</b></div>
             <div><span class="text-slate-500">Dòng I:</span> <b class="text-emerald-300">${(res.current * 1000).toFixed(2)} mA</b></div>
             <div class="col-span-2"><span class="text-slate-500">Công suất P:</span> <b class="text-sky-300">${(res.power * 1000).toFixed(2)} mW</b></div>
+            ${res.blown ? `<div class="col-span-2 text-red-400 font-semibold">⚠ ${res.reason}</div>` : ""}
           </div>
         ` : `<div class="text-[11px] text-slate-500 mb-3">Bấm "Chạy mô phỏng" để tính toán.</div>`}
+
+        <div class="space-y-2 border-t border-slate-800 pt-2.5 mb-3">
+          <div class="text-[10px] font-semibold text-slate-400 uppercase">Chỉnh thông số linh kiện</div>
+          ${editFieldsHtml}
+        </div>
+
         <button onclick="deleteSelected()" class="w-full py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs">
           Xóa linh kiện này
         </button>
@@ -313,17 +474,19 @@
     function clearWorkspace() {
       components = [];
       wires = [];
-      selectedCompId = null;
+      selectedIds = [];
       pendingPin = null;
+      isSimActive = false;
       tempWireLayer.innerHTML = "";
-      simResults = { compResults: {}, warnings: [] };
+      simResults = { compResults: {}, wireFlows: [], warnings: [] };
+      document.getElementById("warnings-box").classList.add("hidden");
       renderWorkbench();
     }
 
     function loadDemoCircuit() {
       clearWorkspace();
       components = [
-        { id: "d_src", name: "Nguồn DC 5V", category: "source", params: { subType: "DC", voltage: 5, maxCurrent: 2 }, pins: ["POS", "NEG"], x: 100, y: 200, state: {} },
+        { id: "d_src", name: "Nguồn DC 5V", category: "source", params: { subType: "DC", voltage: 5, maxCurrent: 2 }, pins: ["POS", "NEG"], x: 120, y: 210, state: {} },
         { id: "d_sw", name: "Công tắc gạt SPST", category: "switch", params: { subType: "switch_spst", maxCurrent: 5 }, pins: ["P1", "P2"], x: 260, y: 120, state: { closed: true } },
         { id: "d_res", name: "Điện trở 220Ω", category: "passive", params: { subType: "resistor", value: 220, powerRating: 0.25 }, pins: ["P1", "P2"], x: 430, y: 120, state: {} },
         { id: "d_led", name: "LED Đỏ 5mm", category: "semiconductor", params: { subType: "led", vf: 2.0, rdsOn: 15, maxCurrent: 0.02 }, pins: ["A", "K"], x: 430, y: 260, state: {} }
@@ -334,9 +497,9 @@
         { from: { compId: "d_res", pin: "P2" }, to: { compId: "d_led", pin: "A" } },
         { from: { compId: "d_led", pin: "K" }, to: { compId: "d_src", pin: "NEG" } }
       ];
-      selectedCompId = "d_res";
+      selectedIds = ["d_led"];
       runAndRender();
-      showToast("Đã nạp mạch mẫu — thử click đúp vào công tắc!");
+      showToast("Đã nạp mạch mẫu — thử kéo quét chọn hoặc chỉnh điện trở 10Ω để test báo hỏng!");
     }
 
     async function saveProjectToSheet() {
