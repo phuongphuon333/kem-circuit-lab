@@ -65,58 +65,84 @@ function runSimulation(components, wires) {
   };
 
   components.forEach(c => (c.pins || []).forEach(p => getNode(c.id, p)));
-  
+
   const m = sources.length;
   const size = nodeCount + m;
-  const A = Array.from({ length: size }, () => new Array(size).fill(0));
-  const z = new Array(size).fill(0);
 
-  for (let i = 0; i < nodeCount; i++) A[i][i] += 1e-9;
+  // Hàm dựng và giải ma trận MNA (tái sử dụng cho cả Lượt 1 và Lượt 2)
+  const buildAndSolve = (blockedDiodeIds) => {
+    const A = Array.from({ length: size }, () => new Array(size).fill(0));
+    const z = new Array(size).fill(0);
 
-  const stampResistor = (n1, n2, R) => {
-    const g = 1 / Math.max(R, 1e-4);
-    if (n1 >= 0) A[n1][n1] += g;
-    if (n2 >= 0) A[n2][n2] += g;
-    if (n1 >= 0 && n2 >= 0) { A[n1][n2] -= g; A[n2][n1] -= g; }
+    for (let i = 0; i < nodeCount; i++) A[i][i] += 1e-9;
+
+    const stampResistor = (n1, n2, R) => {
+      const g = 1 / Math.max(R, 1e-4);
+      if (n1 >= 0) A[n1][n1] += g;
+      if (n2 >= 0) A[n2][n2] += g;
+      if (n1 >= 0 && n2 >= 0) { A[n1][n2] -= g; A[n2][n1] -= g; }
+    };
+
+    components.forEach(c => {
+      const n1 = getNode(c.id, c.pins[0]);
+      const n2 = getNode(c.id, c.pins[1]);
+
+      if (c.category === "passive" && c.params.subType === "resistor") {
+        stampResistor(n1, n2, Number(c.params.value) || 1000);
+      } else if (c.category === "switch") {
+        stampResistor(n1, n2, c.state?.closed ? 0.05 : 1e9);
+      } else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
+        // Nếu nằm trong danh sách bị ngược cực -> hở mạch (1e9 Ω) để chặn dòng tuyệt đối
+        const rVal = blockedDiodeIds.has(c.id) ? 1e9 : (Number(c.params.rdsOn) || 50);
+        stampResistor(n1, n2, rVal);
+      } else if (c.category === "load") {
+        stampResistor(n1, n2, Number(c.params.resistance) || 50);
+      }
+    });
+
+    sources.forEach((s, idx) => {
+      const nPos = getNode(s.id, s.pins[0] || "POS");
+      const nNeg = getNode(s.id, s.pins[1] || "NEG");
+      const row = nodeCount + idx;
+      if (nPos >= 0) { A[nPos][row] += 1; A[row][nPos] += 1; }
+      if (nNeg >= 0) { A[nNeg][row] -= 1; A[row][nNeg] -= 1; }
+      z[row] = Number(s.params.voltage) || 5;
+    });
+
+    return solveLinearSystem(A, z);
   };
 
-  components.forEach(c => {
-    const n1 = getNode(c.id, c.pins[0]);
-    const n2 = getNode(c.id, c.pins[1]);
-
-    if (c.category === "passive" && c.params.subType === "resistor") {
-      stampResistor(n1, n2, Number(c.params.value) || 1000);
-    } else if (c.category === "switch") {
-      stampResistor(n1, n2, c.state?.closed ? 0.05 : 1e9);
-    } else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
-      stampResistor(n1, n2, Number(c.params.rdsOn) || 50);
-    } else if (c.category === "load") {
-      stampResistor(n1, n2, Number(c.params.resistance) || 50);
-    }
-  });
-
-  sources.forEach((s, idx) => {
-    const nPos = getNode(s.id, s.pins[0] || "POS");
-    const nNeg = getNode(s.id, s.pins[1] || "NEG");
-    const row = nodeCount + idx;
-    if (nPos >= 0) { A[nPos][row] += 1; A[row][nPos] += 1; }
-    if (nNeg >= 0) { A[nNeg][row] -= 1; A[row][nNeg] -= 1; }
-    z[row] = Number(s.params.voltage) || 5;
-  });
-
-  const x = solveLinearSystem(A, z);
+  // --- LƯỢT 1: Dò điện áp các nút ---
+  const blockedDiodeIds = new Set();
+  let x = buildAndSolve(blockedDiodeIds);
 
   const getV = (compId, pin) => {
     const idx = getNode(compId, pin);
     return idx === -1 ? 0 : x[idx];
   };
 
+  // --- KIỂM TRA PHÂN CỰC NGƯỢC (Reverse Bias) CHO DIODE / LED ---
+  components.forEach(c => {
+    if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
+      const v1 = getV(c.id, c.pins[0]);
+      const v2 = getV(c.id, c.pins[1]);
+      if (v1 - v2 < -0.05) {
+        blockedDiodeIds.add(c.id);
+      }
+    }
+  });
+
+  // --- LƯỢT 2: Giải lại nếu có diode/LED bị ngược cực để ngắt dòng thật ---
+  if (blockedDiodeIds.size > 0) {
+    x = buildAndSolve(blockedDiodeIds);
+  }
+
   const compResults = {};
   const warnings = [];
   const nodeHasCurrent = new Map();
 
-  // Tính kết quả & kiểm tra hỏng từng linh kiện
-  components.forEach((c, idx) => {
+  // --- TÍNH KẾT QUẢ & KIỂM TRA HỎNG TỪNG LINH KIỆN ---
+  components.forEach(c => {
     const v1 = getV(c.id, c.pins[0]);
     const v2 = getV(c.id, c.pins[1]);
     const vDrop = v1 - v2;
@@ -126,7 +152,6 @@ function runSimulation(components, wires) {
     let reason = "";
 
     if (c.category === "source") {
-      // Dòng đi qua nguồn áp nằm ở phần tử cuối ma trận x
       const sIdx = sources.findIndex(s => s.id === c.id);
       current = sIdx >= 0 ? Math.abs(x[nodeCount + sIdx]) : 0;
       power = Math.abs(vDrop * current);
@@ -160,54 +185,51 @@ function runSimulation(components, wires) {
       const rOn = Number(c.params.rdsOn) || 15;
       const maxI = Number(c.params.maxCurrent) || 0.02;
       let statusText = "";
-    
-      if (vDrop < -0.05) {
-        // 1. Đấu ngược cực A-K
+
+      if (blockedDiodeIds.has(c.id)) {
+        // Bị chặn ở Lượt 2 -> dòng = 0 tuyệt đối
         current = 0;
         statusText = "↺ NGƯỢC CỰC";
         warnings.push(`${c.name}: Đấu ngược cực (A-K)`);
       } else if (vDrop < 0.05) {
-        // 2. Hở mạch hoặc chưa có áp
         current = 0;
       } else {
-        // 3. Phân cực thuận: tính dòng qua MNA
         current = Math.abs(vDrop / rOn);
-        if (vDrop < vf * 0.15) { // Ngưỡng cảnh báo áp quá yếu do phân áp
+        if (vDrop < vf * 0.15) {
           statusText = "⚡ THIẾU ÁP";
         }
       }
-    
+
       power = Math.abs(vDrop * current);
       if (current > maxI) {
         blown = true;
-        statusText = ""; // Ưu tiên hiển thị ⚠ HỎNG từ renderWorkbench
+        statusText = "";
         reason = `Cháy do quá dòng (${(current * 1000).toFixed(1)}mA > ${(maxI * 1000).toFixed(1)}mA)`;
         warnings.push(`${c.name}: ${reason}`);
       }
-    
+
       c.state = {
         ...c.state,
         on: !blown && current > 0.001,
         statusText
       };
-      
     } else if (c.category === "load") {
       const R = Number(c.params.resistance) || 50;
       current = Math.abs(vDrop / R);
       power = current * current * R;
       const maxI = Number(c.params.maxCurrent) || 1.0;
-      c.state = { ...c.state, on: current > 0.005 };
       if (current > maxI) {
         blown = true;
         reason = `Cháy tải do quá dòng (${current.toFixed(2)}A > ${maxI}A)`;
         warnings.push(`${c.name}: ${reason}`);
       }
+      // Sửa luôn: cháy rồi thì đèn/motor tự tắt!
+      c.state = { ...c.state, on: !blown && current > 0.005 };
     }
 
     c.state = { ...c.state, blown, faultReason: reason };
     compResults[c.id] = { v1, v2, vDrop, current: Math.abs(current), power, blown, reason };
 
-    // Ghi nhận dòng chạy tại các node để tô hướng dây
     if (Math.abs(current) > 0.0005) {
       const r1 = uf.find(`${c.id}:${c.pins[0]}`);
       const r2 = uf.find(`${c.id}:${c.pins[1]}`);
@@ -216,15 +238,12 @@ function runSimulation(components, wires) {
     }
   });
 
-  // Xác định hướng dòng chảy trên từng sợi dây (dựa trên điện áp nút nguồn)
   const wireFlows = wires.map(w => {
     const vFrom = getV(w.from.compId, w.from.pin);
     const vTo = getV(w.to.compId, w.to.pin);
     const root = uf.find(`${w.from.compId}:${w.from.pin}`);
     const iMag = nodeHasCurrent.get(root) || 0;
     const isActive = iMag > 0.0005;
-
-    // Quy ước: dòng đi từ V cao sang V thấp; với cùng node, lấy theo thứ tự vẽ dây
     const direction = vFrom >= vTo ? 1 : -1;
     return { active: isActive, current: iMag, direction };
   });
