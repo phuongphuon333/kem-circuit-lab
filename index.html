@@ -375,8 +375,11 @@
             })}
           </g>`;
         } else {
-          innerSvg = fixUpsideDownLabels(visual.svg, rot);
+          innerSvg = visual.svg;
         }
+        // else {
+        //   innerSvg = fixUpsideDownLabels(visual.svg, rot);
+        // }
         const pinsHtml = visual.pinCoords.map(p => `
           <circle cx="${p.x}" cy="${p.y}" r="5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5"
                   class="pin-dot" data-comp="${comp.id}" data-pin="${p.name}"
