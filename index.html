@@ -394,11 +394,10 @@
             ${isBlown ? `<rect x="-8" y="-8" width="${visual.width + 16}" height="${visual.height + 16}" rx="10" fill="rgba(239,68,68,0.12)" stroke="#ef4444" stroke-width="2" class="comp-fault-ring" />` : ""}
             ${isSelected ? `<rect x="-5" y="-5" width="${visual.width + 10}" height="${visual.height + 10}" rx="8" fill="none" stroke="#38bdf8" stroke-dasharray="4 3" stroke-width="1.5" />` : ""}
             ${innerSvg}
-            ${isBlown ? `<text x="${cx}" y="-12" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold">⚠ HỎNG</text>` : ""}
-            ${isBlown ? `<text x="${cx}" y="-12" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold">⚠ HỎNG</text>` : ""}
-            ${!isBlown && comp.state?.statusText ? `<text x="${cx}" y="-12" text-anchor="middle" fill="#fbbf24" font-size="10" font-weight="bold">${comp.state.statusText}</text>` : ""}
             ${pinsHtml}
           </g>
+          ${isBlown ? `<text x="${comp.x + cx}" y="${comp.y - 12}" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold" class="pointer-events-none">⚠ HỎNG</text>` : ""}
+          ${!isBlown && comp.state?.statusText ? `<text x="${comp.x + cx}" y="${comp.y - 12}" text-anchor="middle" fill="#fbbf24" font-size="10" font-weight="bold" class="pointer-events-none">${comp.state.statusText}</text>` : ""}
         `;
       }).join("");
     
