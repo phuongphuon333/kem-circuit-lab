@@ -368,10 +368,12 @@
         if (normRot === 180) {
           innerSvg = `<g transform="translate(0, ${visual.height}) scale(1, -1)">
             ${visual.svg.replace(/<text\b([^>]*)>/gi, (match, attrs) => {
+              const xMatch = attrs.match(/\bx="([^"]+)"/);
               const yMatch = attrs.match(/\by="([^"]+)"/);
-              if (!yMatch) return match;
+              if (!xMatch || !yMatch) return match;
+              const tx = parseFloat(xMatch[1]);
               const ty = parseFloat(yMatch[1]);
-              return `<text${attrs} transform="translate(0, ${(ty - 3) * 2}) scale(1, -1)">`;
+              return `<text${attrs} transform="translate(${tx * 2}, 0) scale(-1, 1)">`;
             })}
           </g>`;
         } else {
