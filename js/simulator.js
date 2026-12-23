@@ -92,9 +92,17 @@ function runSimulation(components, wires) {
       } else if (c.category === "switch") {
         stampResistor(n1, n2, c.state?.closed ? 0.05 : 1e9);
       } else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
-        // Nếu nằm trong danh sách bị ngược cực -> hở mạch (1e9 Ω) để chặn dòng tuyệt đối
-        const rVal = blockedDiodeIds.has(c.id) ? 1e9 : (Number(c.params.rdsOn) || 50);
-        stampResistor(n1, n2, rVal);
+        if (blockedDiodeIds.has(c.id)) {
+          stampResistor(n1, n2, 1e9); // Ngược cực -> hở mạch
+        } else {
+          const rOn = Number(c.params.rdsOn) || 15;
+          const vf = Number(c.params.vf) || 2.0;
+          stampResistor(n1, n2, rOn);
+          // Stamp nguồn áp rơi Vf (mô hình Norton I = Vf / rOn đi từ K -> A)
+          const iEq = vf / rOn;
+          if (n1 >= 0) z[n1] -= iEq;
+          if (n2 >= 0) z[n2] += iEq;
+        }
       } else if (c.category === "load") {
         stampResistor(n1, n2, Number(c.params.resistance) || 50);
       }
@@ -188,7 +196,8 @@ function runSimulation(components, wires) {
         suggestion = `Thay công tắc chịu dòng > ${Math.ceil(Math.abs(current))}A hoặc giảm dòng tải.`;
         warnings.push(`${c.name}: ${reason}`);
       }
-    } else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
+    } 
+      else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
       const vf = Number(c.params.vf) || 2.0;
       const rOn = Number(c.params.rdsOn) || 15;
       const maxI = Number(c.params.maxCurrent) || 0.02;
@@ -204,10 +213,11 @@ function runSimulation(components, wires) {
       } else if (vDrop < 0.05) {
         current = 0;
       } else {
-        current = Math.abs(vDrop / rOn);
-        if (vDrop < vf * 0.15) {
+        // Khi đã có nguồn áp rơi Vf trong MNA, dòng thực tế qua LED là (vDrop - vf) / rOn
+        current = Math.max(0, (vDrop - vf) / rOn);
+        if (vDrop < vf * 0.85) {
           statusText = "⚡ THIẾU ÁP";
-          suggestion = `Giảm giá trị điện trở nối tiếp hoặc tăng áp nguồn lên ≥ ${vf}V.`;
+          suggestion = `Tăng áp nguồn lên ≥ ${vf}V hoặc giảm giá trị điện trở nối tiếp.`;
         }
       }
 
