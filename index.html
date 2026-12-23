@@ -313,6 +313,27 @@
       return `M ${p1.x} ${p1.y} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${p2.x} ${p2.y}`;
     }
     
+    /**
+     * Tự động xoay bù 180° cho các nhãn chữ (<text>) khi linh kiện đang ở góc 180° (hoặc 270°)
+     * để tên và ký hiệu luôn xuôi chiều dễ đọc mà không ảnh hưởng chân pin / dây nối.
+     */
+    function fixUpsideDownLabels(svgString, rotation) {
+      const norm = ((rotation || 0) % 360 + 360) % 360;
+      if (norm !== 180 && norm !== 270) return svgString;
+    
+      // Bọc thêm transform rotate(180, x, y) cho từng thẻ <text> có thuộc tính x, y
+      return svgString.replace(/<text\b([^>]*)>/gi, (match, attrs) => {
+        const xMatch = attrs.match(/\bx="([^"]+)"/);
+        const yMatch = attrs.match(/\by="([^"]+)"/);
+        if (!xMatch || !yMatch) return match;
+    
+        const tx = parseFloat(xMatch[1]);
+        const ty = parseFloat(yMatch[1]);
+        // Lùi nhẹ y lên ~3px để tâm xoay nằm giữa thân chữ
+        return `<text${attrs} transform="rotate(180, ${tx}, ${ty - 3})">`;
+      });
+    }
+    
     function renderWorkbench() {
       // 1. Vẽ dây nối + hiệu ứng hướng dòng điện (CHỈ dùng biến w, idx)
       wiresLayer.innerHTML = wires.map((w, idx) => {
@@ -352,7 +373,7 @@
              onmousedown="startDragComp(event, '${comp.id}')">
             ${isBlown ? `<rect x="-8" y="-8" width="${visual.width + 16}" height="${visual.height + 16}" rx="10" fill="rgba(239,68,68,0.12)" stroke="#ef4444" stroke-width="2" class="comp-fault-ring" />` : ""}
             ${isSelected ? `<rect x="-5" y="-5" width="${visual.width + 10}" height="${visual.height + 10}" rx="8" fill="none" stroke="#38bdf8" stroke-dasharray="4 3" stroke-width="1.5" />` : ""}
-            ${visual.svg}
+            ${fixUpsideDownLabels(visual.svg, rot)}
             ${isBlown ? `<text x="${cx}" y="-12" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold">⚠ HỎNG</text>` : ""}
             ${pinsHtml}
           </g>
