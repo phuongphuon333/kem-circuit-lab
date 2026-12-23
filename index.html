@@ -168,6 +168,117 @@
     const compsLayer = document.getElementById("components-layer");
     const selBox = document.getElementById("selection-box");
     const viewportLayer = document.getElementById("viewport-layer");
+
+    // ====== 1. UNDO STACK (Tối đa 5 bước) & CLIPBOARD ======
+    const MAX_HISTORY = 5;
+    let undoStack = [];
+    let clipboard = null; // Lưu các linh kiện + dây nối đang copy
+    
+    function saveHistory() {
+      const snapshot = JSON.stringify({ components, wires });
+      // Tránh lưu trùng nếu trạng thái không đổi
+      if (undoStack.length > 0 && undoStack[undoStack.length - 1] === snapshot) return;
+      undoStack.push(snapshot);
+      if (undoStack.length > MAX_HISTORY) {
+        undoStack.shift(); // Xóa bước cũ nhất để giữ tối đa 5 bước
+      }
+    }
+    
+    function undoLastAction() {
+      if (undoStack.length === 0) {
+        showToast("Không còn bước nào để hoàn tác (Undo)!");
+        return;
+      }
+      const prev = JSON.parse(undoStack.pop());
+      components = prev.components;
+      wires = prev.wires;
+      selectedIds = [];
+      runAndRender();
+      showToast(`Đã hoàn tác! (Còn ${undoStack.length} bước)`);
+    }
+    
+    function deleteSelected() {
+      if (selectedIds.length === 0) return;
+      saveHistory(); // Lưu lại trước khi xóa
+      components = components.filter(c => !selectedIds.includes(c.id));
+      wires = wires.filter(w => !selectedIds.includes(w.from.compId) && !selectedIds.includes(w.to.compId));
+      selectedIds = [];
+      runAndRender();
+      showToast("Đã xóa linh kiện được chọn!");
+    }
+    
+    function copySelected() {
+      if (selectedIds.length === 0) return;
+      const copiedComps = components.filter(c => selectedIds.includes(c.id));
+      const copiedWires = wires.filter(w => selectedIds.includes(w.from.compId) && selectedIds.includes(w.to.compId));
+      clipboard = JSON.parse(JSON.stringify({ comps: copiedComps, wires: copiedWires }));
+      showToast(`Đã copy ${copiedComps.length} linh kiện!`);
+    }
+    
+    function pasteClipboard() {
+      if (!clipboard || clipboard.comps.length === 0) return;
+      saveHistory(); // Lưu lại trước khi dán
+    
+      const idMap = {};
+      const newIds = [];
+      const offset = 30; // Lệch sang phải-dưới 30px để không đè lên bản gốc
+    
+      clipboard.comps.forEach(c => {
+        const newId = "c_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+        idMap[c.id] = newId;
+        newIds.push(newId);
+        components.push({
+          ...JSON.parse(JSON.stringify(c)),
+          id: newId,
+          x: c.x + offset,
+          y: c.y + offset
+        });
+      });
+    
+      clipboard.wires.forEach(w => {
+        if (idMap[w.from.compId] && idMap[w.to.compId]) {
+          wires.push({
+            from: { compId: idMap[w.from.compId], pin: w.from.pin },
+            to:   { compId: idMap[w.to.compId], pin: w.to.pin }
+          });
+        }
+      });
+    
+      selectedIds = newIds;
+      runAndRender();
+      showToast(`Đã dán ${newIds.length} linh kiện!`);
+    }
+    
+    // ====== 2. LẮNG NGHE PHÍM TẮT (Keyboard Shortcuts) ======
+    window.addEventListener("keydown", (e) => {
+      // Bỏ qua khi đang gõ chữ trong ô <input>, <textarea> hoặc <select>
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    
+      const isMod = e.ctrlKey || e.metaKey; // Hỗ trợ cả Ctrl (Windows) và Cmd (Mac)
+      const key = e.key.toLowerCase();
+    
+      // Xóa bằng phím Delete hoặc Backspace
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        deleteSelected();
+      }
+      // Copy: Ctrl/Cmd + C
+      else if (isMod && key === "c") {
+        e.preventDefault();
+        copySelected();
+      }
+      // Paste: Ctrl/Cmd + V
+      else if (isMod && key === "v") {
+        e.preventDefault();
+        pasteClipboard();
+      }
+      // Undo: Ctrl/Cmd + Z
+      else if (isMod && key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undoLastAction();
+      }
+    });
     
     // Trạng thái Zoom & Pan của vùng làm việc
     let view = { x: 0, y: 0, scale: 1 };
