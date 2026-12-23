@@ -60,44 +60,51 @@ const COMPONENT_SCHEMAS = {
       { key: "voltage", label: "Điện áp hoạt động (V)", type: "number", default: 3.3, step: "0.1" },
       { key: "description", label: "Ghi chú chức năng", type: "text", default: "" }
     ]
-  }
+  },
+  // Thêm vào bên trong COMPONENT_SCHEMAS:
+  load: {
+    label: "Thiết bị tiêu thụ (Đèn / Motor)",
+    symbolHint: "Bóng đèn phát sáng, Motor / Quạt quay khi có dòng điện",
+    defaultPins: ["P1", "P2"],
+    allowCustomPins: false,
+    fields: [
+      { key: "subType", label: "Loại tải", type: "select", options: ["lamp", "motor", "fan"], default: "lamp" },
+      { key: "resistance", label: "Nội trở tương đương (Ω)", type: "number", default: 50, step: "1" },
+      { key: "ratedVoltage", label: "Điện áp định mức (V)", type: "number", default: 5, step: "0.5" },
+      { key: "maxCurrent", label: "Dòng tối đa (A)", type: "number", default: 1.0, step: "0.1" }
+    ]
+  },
 };
 
 // Dữ liệu linh kiện mặc định khi mở lần đầu
 const DEFAULT_LIBRARY = [
-  {
-    id: "src_5v",
-    name: "Nguồn DC 5V",
-    category: "source",
-    params: { subType: "DC", voltage: 5, maxCurrent: 2 },
-    pins: ["POS", "NEG"]
-  },
-  {
-    id: "res_220",
-    name: "Điện trở 220Ω",
-    category: "passive",
-    params: { subType: "resistor", value: 220, powerRating: 0.25 },
-    pins: ["P1", "P2"]
-  },
-  {
-    id: "res_1k",
-    name: "Điện trở 1kΩ",
-    category: "passive",
-    params: { subType: "resistor", value: 1000, powerRating: 0.25 },
-    pins: ["P1", "P2"]
-  },
-  {
-    id: "led_red",
-    name: "LED Đỏ 5mm",
-    category: "semiconductor",
-    params: { subType: "led", vf: 2.0, rdsOn: 15, maxCurrent: 0.02 },
-    pins: ["A", "K"]
-  },
-  {
-    id: "sw_spst",
-    name: "Công tắc gạt SPST",
-    category: "switch",
-    params: { subType: "switch_spst", coilVoltage: 0, maxCurrent: 5 },
-    pins: ["P1", "P2"]
-  }
+  // 1. NGUỒN ĐIỆN
+  { id: "src_5v", name: "Nguồn DC 5V", category: "source", params: { subType: "DC", voltage: 5, maxCurrent: 2 }, pins: ["POS", "NEG"] },
+  { id: "src_12v", name: "Nguồn DC 12V", category: "source", params: { subType: "DC", voltage: 12, maxCurrent: 5 }, pins: ["POS", "NEG"] },
+  { id: "src_ac220", name: "Nguồn AC 220V", category: "source", params: { subType: "AC", voltage: 220, maxCurrent: 16 }, pins: ["L", "N"] },
+
+  // 2. THIẾT BỊ TIÊU THỤ (Đèn, Motor, Quạt)
+  { id: "load_lamp", name: "Bóng đèn 5V/12V", category: "load", params: { subType: "lamp", resistance: 40, ratedVoltage: 5, maxCurrent: 0.5 }, pins: ["P1", "P2"] },
+  { id: "load_motor", name: "Motor DC", category: "load", params: { subType: "motor", resistance: 25, ratedVoltage: 5, maxCurrent: 1.0 }, pins: ["P1", "P2"] },
+  { id: "load_fan", name: "Quạt làm mát DC", category: "load", params: { subType: "fan", resistance: 30, ratedVoltage: 12, maxCurrent: 0.8 }, pins: ["P1", "P2"] },
+
+  // 3. THỤ ĐỘNG (R, C, L)
+  { id: "res_220", name: "Điện trở 220Ω", category: "passive", params: { subType: "resistor", value: 220, powerRating: 0.25 }, pins: ["P1", "P2"] },
+  { id: "res_1k", name: "Điện trở 1kΩ", category: "passive", params: { subType: "resistor", value: 1000, powerRating: 0.25 }, pins: ["P1", "P2"] },
+  { id: "res_10k", name: "Điện trở 10kΩ", category: "passive", params: { subType: "resistor", value: 10000, powerRating: 0.25 }, pins: ["P1", "P2"] },
+  { id: "cap_100uf", name: "Tụ điện 100µF", category: "passive", params: { subType: "capacitor", value: 100, powerRating: 1 }, pins: ["P1", "P2"] },
+  { id: "ind_10mh", name: "Cuộn cảm 10mH", category: "passive", params: { subType: "inductor", value: 10, powerRating: 1 }, pins: ["P1", "P2"] },
+
+  // 4. BÁN DẪN (LED, Diode, Transistor, MOSFET)
+  { id: "led_red", name: "LED Đỏ 5mm", category: "semiconductor", params: { subType: "led", vf: 2.0, rdsOn: 15, maxCurrent: 0.02 }, pins: ["A", "K"] },
+  { id: "diode_1n4007", name: "Diode 1N4007", category: "semiconductor", params: { subType: "diode", vf: 0.7, rdsOn: 5, maxCurrent: 1.0 }, pins: ["A", "K"] },
+  { id: "bjt_2n2222", name: "Transistor NPN (2N2222)", category: "semiconductor", params: { subType: "bjt", vf: 0.7, rdsOn: 10, maxCurrent: 0.8 }, pins: ["B", "C", "E"] },
+  { id: "mos_irlz44n", name: "MOSFET N (IRLZ44N)", category: "semiconductor", params: { subType: "nmos", vf: 1.5, rdsOn: 0.03, maxCurrent: 47 }, pins: ["G", "D", "S"] },
+
+  // 5. CÔNG TẮC & RELAY
+  { id: "sw_spst", name: "Công tắc gạt SPST", category: "switch", params: { subType: "switch_spst", maxCurrent: 5 }, pins: ["P1", "P2"] },
+  { id: "relay_5v", name: "Relay 5V 1 kênh", category: "switch", params: { subType: "relay", coilVoltage: 5, maxCurrent: 10 }, pins: ["COIL1", "COIL2", "COM", "NO", "NC"] },
+
+  // 6. IC / VI ĐIỀU KHIỂN
+  { id: "mcu_esp32", name: "ESP32 DevKit V1", category: "ic", params: { voltage: 3.3, description: "Wi-Fi/BLE MCU" }, pins: ["3V3", "GND", "GPIO23", "GPIO22", "GPIO21", "TX", "RX", "EN"] }
 ];
