@@ -71,15 +71,22 @@ function getComponentVisual(comp) {
   // 3. BÁN DẪN (Diode / LED / MOSFET / BJT)
   if (cat === "semiconductor" && (sub === "led" || sub === "diode" || pins.length === 2)) {
     const isLed = sub === "led";
-    const glow = comp.state?.on ? "#f87171" : stroke;
+    const isOn = !!comp.state?.on; // <--- Thêm biến kiểm tra trạng thái sáng
+    const glow = isOn ? "#f87171" : stroke;
     const svg = `
       <line x1="0" y1="30" x2="32" y2="30" stroke="${stroke}" stroke-width="2"/>
-      <polygon points="32,18 32,42 56,30" fill="${comp.state?.on ? '#ef4444' : 'none'}" stroke="${glow}" stroke-width="2"/>
+      <polygon points="32,18 32,42 56,30"
+               fill="${isOn ? '#ef4444' : 'none'}"
+               stroke="${glow}"
+               stroke-width="2"
+               class="${isLed && isOn ? 'led-glow' : ''}"/> <!-- <--- Thêm hiệu ứng tỏa sáng -->
       <line x1="56" y1="18" x2="56" y2="42" stroke="${glow}" stroke-width="2.5"/>
       <line x1="56" y1="30" x2="90" y2="30" stroke="${stroke}" stroke-width="2"/>
       ${isLed ? `
-        <path d="M 48 14 L 56 6 M 56 6 L 52 6 M 56 6 L 56 10" stroke="#fbbf24" stroke-width="1.5" fill="none"/>
-        <path d="M 56 18 L 64 10 M 64 10 L 60 10 M 64 10 L 64 14" stroke="#fbbf24" stroke-width="1.5" fill="none"/>
+        <g class="${isOn ? 'led-glow' : ''}"> <!-- <--- Bọc thêm glow cho 2 mũi tên -->
+          <path d="M 48 14 L 56 6 M 56 6 L 52 6 M 56 6 L 56 10" stroke="${isOn ? '#fde047' : '#fbbf24'}" stroke-width="1.5" fill="none"/>
+          <path d="M 56 18 L 64 10 M 64 10 L 60 10 M 64 10 L 64 14" stroke="${isOn ? '#fde047' : '#fbbf24'}" stroke-width="1.5" fill="none"/>
+        </g>
       ` : ""}
       <text x="45" y="56" text-anchor="middle" fill="#cbd5e1" font-size="11">${comp.name}</text>
     `;
