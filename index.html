@@ -221,12 +221,37 @@
 
     function renderPalette() {
       const lib = getLibrary();
-      document.getElementById("palette-list").innerHTML = lib.map(item => `
-        <button onclick='addComponent("${item.id}")'
-          class="w-full text-left p-2.5 rounded-lg bg-slate-950/80 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/50 transition">
-          <div class="text-xs font-medium text-slate-200">${item.name}</div>
-          <div class="text-[10px] text-slate-500 mt-0.5">${item.category} • ${item.pins.length} chân</div>
-        </button>
+      const groupLabels = {
+        source: "Nguồn điện (Power)",
+        load: "Thiết bị tiêu thụ (Đèn / Motor)",
+        passive: "Linh kiện thụ động (R / C / L)",
+        semiconductor: "Bán dẫn (LED / Transistor / MOSFET)",
+        switch: "Công tắc & Relay",
+        ic: "IC / Vi điều khiển"
+      };
+    
+      const grouped = {};
+      lib.forEach(item => {
+        if (!grouped[item.category]) grouped[item.category] = [];
+        grouped[item.category].push(item);
+      });
+    
+      document.getElementById("palette-list").innerHTML = Object.entries(grouped).map(([cat, items]) => `
+        <details open class="group mb-2">
+          <summary class="cursor-pointer text-[11px] font-semibold text-sky-400 py-1.5 px-2 rounded bg-slate-800/60 hover:bg-slate-800 list-none flex justify-between items-center">
+            <span>${groupLabels[cat] || cat}</span>
+            <span class="text-[10px] text-slate-400">(${items.length})</span>
+          </summary>
+          <div class="space-y-1.5 mt-1.5 pl-1">
+            ${items.map(item => `
+              <button onclick='addComponent("${item.id}")'
+                class="w-full text-left p-2 rounded-lg bg-slate-950/80 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/50 transition">
+                <div class="text-xs font-medium text-slate-200">${item.name}</div>
+                <div class="text-[10px] text-slate-500">${item.pins.join(", ")}</div>
+              </button>
+            `).join("")}
+          </div>
+        </details>
       `).join("");
     }
 
