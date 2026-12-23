@@ -489,8 +489,10 @@
         }).map(c => c.id);
         renderWorkbench();
       } else if (pendingPin) {
-        tempWireLayer.innerHTML = `<path d="${bezierPath(pendingPin.x, pendingPin.y, pos.x, pos.y)}"
-          stroke="#fbbf24" stroke-width="2" stroke-dasharray="5 4" fill="none" pointer-events="none" />`;
+        const start = { x: pendingPin.x, y: pendingPin.y, dirX: pendingPin.dirX ?? 1, dirY: pendingPin.dirY ?? 0 };
+        const end   = { x: pos.x, y: pos.y, dirX: -start.dirX, dirY: -start.dirY };
+        tempWireLayer.innerHTML = `<path d="${bezierPath(start, end)}"
+          stroke="#fbbf24" stroke-width="2.5" stroke-dasharray="6 4" fill="none" pointer-events="none" />`;
       }
     });
     
@@ -524,8 +526,8 @@
       const pos = getAbsolutePinPos(compId, pinName);
 
       if (!pendingPin) {
-        pendingPin = { compId, pin: pinName, x: pos.x, y: pos.y };
-        showToast(`Chọn chân thứ 2 để nối với ${pinName}`);
+        pendingPin = { compId, pin: pinName, x: pos.x, y: pos.y, dirX: pos.dirX, dirY: pos.dirY };
+        showToast(`Rê chuột tới chân thứ 2 để nối với ${pinName} (Esc để hủy)`);
       } else {
         if (pendingPin.compId !== compId || pendingPin.pin !== pinName) {
           wires.push({
@@ -577,6 +579,10 @@
       if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
       if (e.key === "r" || e.key === "R") {
         rotateSelected(90);
+      }
+      if (e.key === "Escape" && pendingPin) {
+        pendingPin = null;
+        tempWireLayer.innerHTML = "";
       }
     });
     function updateCompParam(compId, key, value, isNumber) {
