@@ -229,26 +229,45 @@
 
     function getAbsolutePinPos(compId, pinName) {
       const comp = components.find(c => c.id === compId);
-      if (!comp) return { x: 0, y: 0 };
+      if (!comp) return { x: 0, y: 0, dirX: 1, dirY: 0 };
       const visual = getComponentVisual(comp);
       const pinObj = visual.pinCoords.find(p => p.name === pinName) || { x: 0, y: 0 };
     
-      // Xoay tọa độ chân pin quanh tâm linh kiện
-      const angle = ((comp.rotation || 0) * Math.PI) / 180;
       const cx = visual.width / 2;
       const cy = visual.height / 2;
       const dx = pinObj.x - cx;
       const dy = pinObj.y - cy;
     
+      // Hướng gốc của chân pin trước khi xoay (trái/phải hay trên/dưới)
+      let baseDirX = 0, baseDirY = 0;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        baseDirX = dx >= 0 ? 1 : -1;
+      } else {
+        baseDirY = dy >= 0 ? 1 : -1;
+      }
+    
+      const angle = ((comp.rotation || 0) * Math.PI) / 180;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+    
       return {
-        x: comp.x + cx + (dx * Math.cos(angle) - dy * Math.sin(angle)),
-        y: comp.y + cy + (dx * Math.sin(angle) + dy * Math.cos(angle))
+        x: comp.x + cx + (dx * cos - dy * sin),
+        y: comp.y + cy + (dx * sin + dy * cos),
+        dirX: Math.round(baseDirX * cos - baseDirY * sin),
+        dirY: Math.round(baseDirX * sin + baseDirY * cos)
       };
     }
 
-    function bezierPath(x1, y1, x2, y2) {
-      const dx = Math.max(Math.abs(x2 - x1) * 0.5, 40);
-      return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    function bezierPath(p1, p2) {
+      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      const stub = Math.min(Math.max(dist * 0.35, 30), 80);
+    
+      const cx1 = p1.x + (p1.dirX ?? 1) * stub;
+      const cy1 = p1.y + (p1.dirY ?? 0) * stub;
+      const cx2 = p2.x + (p2.dirX ?? -1) * stub;
+      const cy2 = p2.y + (p2.dirY ?? 0) * stub;
+    
+      return `M ${p1.x} ${p1.y} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${p2.x} ${p2.y}`;
     }
     
     function renderWorkbench() {
@@ -256,7 +275,7 @@
       wiresLayer.innerHTML = wires.map((w, idx) => {
         const p1 = getAbsolutePinPos(w.from.compId, w.from.pin);
         const p2 = getAbsolutePinPos(w.to.compId, w.to.pin);
-        const d = bezierPath(p1.x, p1.y, p2.x, p2.y);
+        const d = bezierPath(p1, p2);
         const flow = isSimActive ? simResults.wireFlows?.[idx] : null;
     
         return `
