@@ -70,7 +70,7 @@ function runSimulation(components, wires) {
   const size = nodeCount + m;
 
   // Hàm dựng và giải ma trận MNA (tái sử dụng cho cả Lượt 1 và Lượt 2)
-  const buildAndSolve = (blockedDiodeIds) => {
+  const buildAndSolve = (blockedDiodeIds, useVf = false) => {
     const A = Array.from({ length: size }, () => new Array(size).fill(0));
     const z = new Array(size).fill(0);
 
@@ -99,9 +99,11 @@ function runSimulation(components, wires) {
           const vf = Number(c.params.vf) || 2.0;
           stampResistor(n1, n2, rOn);
           // Stamp nguồn áp rơi Vf (mô hình Norton I = Vf / rOn đi từ K -> A)
-          const iEq = vf / rOn;
-          if (n1 >= 0) z[n1] -= iEq;
-          if (n2 >= 0) z[n2] += iEq;
+          if (useVf) {
+            const iEq = vf / rOn;
+            if (n1 >= 0) z[n1] -= iEq;
+            if (n2 >= 0) z[n2] += iEq;
+          }
         }
       } else if (c.category === "load") {
         stampResistor(n1, n2, Number(c.params.resistance) || 50);
