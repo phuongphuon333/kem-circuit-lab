@@ -65,7 +65,7 @@ function runSimulation(components, wires) {
   };
 
   components.forEach(c => (c.pins || []).forEach(p => getNode(c.id, p)));
-
+  
   const m = sources.length;
   const size = nodeCount + m;
   const A = Array.from({ length: size }, () => new Array(size).fill(0));
@@ -90,7 +90,6 @@ function runSimulation(components, wires) {
       stampResistor(n1, n2, c.state?.closed ? 0.05 : 1e9);
     } else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
       stampResistor(n1, n2, Number(c.params.rdsOn) || 50);
-      c.state = { ...c.state, on: !blown && current > 0.001 };
     } else if (c.category === "load") {
       stampResistor(n1, n2, Number(c.params.resistance) || 50);
     }
@@ -164,6 +163,7 @@ function runSimulation(components, wires) {
       if (vDrop >= vf * 0.7) {
         current = Math.max(0, (vDrop - vf * 0.5) / rOn);
         c.state = { ...c.state, on: current > 0.001 };
+        c.state = { ...c.state, on: !blown && current > 0.001 };
       } else {
         c.state = { ...c.state, on: false };
       }
