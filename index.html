@@ -42,6 +42,24 @@
     .comp-fault-ring {
       animation: faultBlink 0.7s ease-in-out infinite;
     }
+    /* Hiệu ứng cánh quạt / Motor quay khi có điện */
+    @keyframes motorSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .motor-spinning {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: motorSpin 0.55s linear infinite;
+    }
+    
+    /* Hiệu ứng phát sáng cho LED và Bóng đèn */
+    .lamp-glow {
+      filter: drop-shadow(0 0 8px #fde047) drop-shadow(0 0 16px #f59e0b);
+    }
+    .led-glow {
+      filter: drop-shadow(0 0 7px #ef4444) drop-shadow(0 0 14px #f87171);
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 h-screen flex flex-col overflow-hidden select-none">
