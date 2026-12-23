@@ -159,18 +159,37 @@ function runSimulation(components, wires) {
       const vf = Number(c.params.vf) || 2.0;
       const rOn = Number(c.params.rdsOn) || 15;
       const maxI = Number(c.params.maxCurrent) || 0.02;
+      let statusText = "";
     
-      if (vDrop >= vf * 0.7) {
-        current = Math.max(0, (vDrop - vf * 0.5) / rOn);
+      if (vDrop < -0.05) {
+        // 1. Đấu ngược cực A-K
+        current = 0;
+        statusText = "↺ NGƯỢC CỰC";
+        warnings.push(`${c.name}: Đấu ngược cực (A-K)`);
+      } else if (vDrop < 0.05) {
+        // 2. Hở mạch hoặc chưa có áp
+        current = 0;
+      } else {
+        // 3. Phân cực thuận: tính dòng qua MNA
+        current = Math.abs(vDrop / rOn);
+        if (vDrop < vf * 0.15) { // Ngưỡng cảnh báo áp quá yếu do phân áp
+          statusText = "⚡ THIẾU ÁP";
+        }
       }
+    
       power = Math.abs(vDrop * current);
       if (current > maxI) {
         blown = true;
+        statusText = ""; // Ưu tiên hiển thị ⚠ HỎNG từ renderWorkbench
         reason = `Cháy do quá dòng (${(current * 1000).toFixed(1)}mA > ${(maxI * 1000).toFixed(1)}mA)`;
         warnings.push(`${c.name}: ${reason}`);
       }
-      // Đưa xuống cuối cùng: chỉ sáng khi có dòng thuận và CHƯA bị cháy
-      c.state = { ...c.state, on: !blown && current > 0.001 };
+    
+      c.state = {
+        ...c.state,
+        on: !blown && current > 0.001,
+        statusText
+      };
       
     } else if (c.category === "load") {
       const R = Number(c.params.resistance) || 50;
