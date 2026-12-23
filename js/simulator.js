@@ -140,7 +140,9 @@ function runSimulation(components, wires) {
   const compResults = {};
   const warnings = [];
   const nodeHasCurrent = new Map();
-
+  // Lấy điện áp nguồn lớn nhất trong mạch để tính toán gợi ý linh kiện chuẩn xác
+  const maxSourceV = Math.max(...sources.map(s => Number(s.params.voltage) || 5), 5);
+  
   // --- TÍNH KẾT QUẢ & KIỂM TRA HỎNG TỪNG LINH KIỆN ---
   components.forEach(c => {
     const v1 = getV(c.id, c.pins[0]);
@@ -150,6 +152,7 @@ function runSimulation(components, wires) {
     let power = 0;
     let blown = false;
     let reason = "";
+    let suggestion = "";
 
     if (c.category === "source") {
       const sIdx = sources.findIndex(s => s.id === c.id);
@@ -159,6 +162,8 @@ function runSimulation(components, wires) {
       if (current > maxI) {
         blown = true;
         reason = `Quá dòng nguồn (${current.toFixed(2)}A > ${maxI}A)`;
+        const rLoadMin = (Math.abs(vDrop) / maxI).toFixed(1);
+        suggestion = `Kiểm tra chập mạch (+ nối -). Thêm tải hoặc tăng tổng trở nhánh lên ≥ ${rLoadMin}Ω.`;
         warnings.push(`${c.name}: ${reason}`);
       }
     } else if (c.category === "passive" && c.params.subType === "resistor") {
@@ -169,6 +174,8 @@ function runSimulation(components, wires) {
       if (power > pMax) {
         blown = true;
         reason = `Cháy quá công suất (${power.toFixed(3)}W > ${pMax}W)`;
+        const rMin = Math.ceil((vDrop * vDrop) / pMax);
+        suggestion = `Tăng điện trở lên ≥ ${rMin}Ω hoặc thay trở công suất ≥ ${(power * 1.5).toFixed(2)}W.`;
         warnings.push(`${c.name}: ${reason}`);
       }
     } else if (c.category === "switch") {
@@ -178,6 +185,7 @@ function runSimulation(components, wires) {
       if (Math.abs(current) > maxI) {
         blown = true;
         reason = `Quá tải tiếp điểm (${Math.abs(current).toFixed(2)}A > ${maxI}A)`;
+        suggestion = `Thay công tắc chịu dòng > ${Math.ceil(Math.abs(current))}A hoặc giảm dòng tải.`;
         warnings.push(`${c.name}: ${reason}`);
       }
     } else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
@@ -190,13 +198,16 @@ function runSimulation(components, wires) {
         // Bị chặn ở Lượt 2 -> dòng = 0 tuyệt đối
         current = 0;
         statusText = "↺ NGƯỢC CỰC";
-        warnings.push(`${c.name}: Đấu ngược cực (A-K)`);
+        reason = "Đấu ngược cực (A-K)";
+        suggestion = "Xoay linh kiện 180° (hoặc đảo lại 2 dây nối chân A và K).";
+        warnings.push(`${c.name}: ${reason}`);
       } else if (vDrop < 0.05) {
         current = 0;
       } else {
         current = Math.abs(vDrop / rOn);
         if (vDrop < vf * 0.15) {
           statusText = "⚡ THIẾU ÁP";
+          suggestion = `Giảm giá trị điện trở nối tiếp hoặc tăng áp nguồn lên ≥ ${vf}V.`;
         }
       }
 
@@ -205,6 +216,9 @@ function runSimulation(components, wires) {
         blown = true;
         statusText = "";
         reason = `Cháy do quá dòng (${(current * 1000).toFixed(1)}mA > ${(maxI * 1000).toFixed(1)}mA)`;
+        const safeI = maxI * 0.75; // Mục tiêu an toàn = 75% dòng tối đa
+        const rSuggest = Math.ceil((maxSourceV - vf) / safeI);
+        suggestion = `Tăng/thêm điện trở hạn dòng nối tiếp ≥ ${rSuggest}Ω (vd: 220Ω, 330Ω) hoặc giảm áp nguồn dưới ${(vf + safeI * rOn).toFixed(1)}V.`;
         warnings.push(`${c.name}: ${reason}`);
       }
 
@@ -221,14 +235,16 @@ function runSimulation(components, wires) {
       if (current > maxI) {
         blown = true;
         reason = `Cháy tải do quá dòng (${current.toFixed(2)}A > ${maxI}A)`;
+        const rAdd = Math.max(1, Math.ceil((maxSourceV - maxI * R) / maxI));
+        suggestion = `Giảm áp nguồn xuống ≤ ${(maxI * R).toFixed(1)}V hoặc mắc nối tiếp thêm trở ≥ ${rAdd}Ω.`;
         warnings.push(`${c.name}: ${reason}`);
       }
-      // Sửa luôn: cháy rồi thì đèn/motor tự tắt!
       c.state = { ...c.state, on: !blown && current > 0.005 };
     }
 
-    c.state = { ...c.state, blown, faultReason: reason };
-    compResults[c.id] = { v1, v2, vDrop, current: Math.abs(current), power, blown, reason };
+    // Nhớ trả cả suggestion vào state và compResults!
+    c.state = { ...c.state, blown, faultReason: reason, suggestion };
+    compResults[c.id] = { v1, v2, vDrop, current: Math.abs(current), power, blown, reason, suggestion };
 
     if (Math.abs(current) > 0.0005) {
       const r1 = uf.find(`${c.id}:${c.pins[0]}`);
