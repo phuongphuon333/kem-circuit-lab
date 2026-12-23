@@ -90,6 +90,8 @@ function runSimulation(components, wires) {
       stampResistor(n1, n2, c.state?.closed ? 0.05 : 1e9);
     } else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
       stampResistor(n1, n2, Number(c.params.rdsOn) || 50);
+    } else if (c.category === "load") {
+      stampResistor(n1, n2, Number(c.params.resistance) || 50);
     }
   });
 
@@ -168,6 +170,17 @@ function runSimulation(components, wires) {
       if (current > maxI) {
         blown = true;
         reason = `Cháy do quá dòng (${(current * 1000).toFixed(1)}mA > ${(maxI * 1000).toFixed(1)}mA)`;
+        warnings.push(`${c.name}: ${reason}`);
+      }
+    } else if (c.category === "load") {
+      const R = Number(c.params.resistance) || 50;
+      current = Math.abs(vDrop / R);
+      power = current * current * R;
+      const maxI = Number(c.params.maxCurrent) || 1.0;
+      c.state = { ...c.state, on: current > 0.005 };
+      if (current > maxI) {
+        blown = true;
+        reason = `Cháy tải do quá dòng (${current.toFixed(2)}A > ${maxI}A)`;
         warnings.push(`${c.name}: ${reason}`);
       }
     }
