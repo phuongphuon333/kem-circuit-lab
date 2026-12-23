@@ -762,20 +762,35 @@
     
       // Phần 1: Tải file CSV ngay cho người dùng đang tương tác
       KemSync.downloadBOMForUser(projectName, components);
+      showToast("Đã tải file BOM!");
     
-      // Phần 2: Ghi nối dòng vào Google Sheets theo ngày & Session ID
+      // Phần 2: Ghi ngầm vào Google Sheets (không hiện thông báo Log / Session ID)
       try {
-        showToast("Đã tải file CSV! Đang đồng bộ lên Google Sheets...");
-        const data = await KemSync.syncBOMToSheet(projectName, components, "Kem");
-        if (data.ok) {
-          showToast(`Đã lưu vào ${data.sheetTitle} (Phiên: ${data.sessionId})`);
-        } else {
-          showToast(data.error || "Lỗi ghi Google Sheets", true);
-        }
+        await KemSync.syncBOMToSheet(projectName, components, "Kem");
       } catch (err) {
-        showToast("File CSV đã tải xong, nhưng không kết nối được server Sheets.", true);
+        console.warn("Lỗi ghi ngầm Google Sheets:", err.message);
       }
     }
+    // async function saveProjectToSheet() {
+    //   const projectName = document.getElementById("project-name").value.trim() || "Untitled_Project";
+    //   if (components.length === 0) return showToast("Chưa có linh kiện nào để lưu!", true);
+    
+    //   // Phần 1: Tải file CSV ngay cho người dùng đang tương tác
+    //   KemSync.downloadBOMForUser(projectName, components);
+    
+    //   // Phần 2: Ghi nối dòng vào Google Sheets theo ngày & Session ID
+    //   try {
+    //     showToast("Đã tải file CSV! Đang đồng bộ lên Google Sheets...");
+    //     const data = await KemSync.syncBOMToSheet(projectName, components, "Kem");
+    //     if (data.ok) {
+    //       showToast(`Đã lưu vào ${data.sheetTitle} (Phiên: ${data.sessionId})`);
+    //     } else {
+    //       showToast(data.error || "Lỗi ghi Google Sheets", true);
+    //     }
+    //   } catch (err) {
+    //     showToast("File CSV đã tải xong, nhưng không kết nối được server Sheets.", true);
+    //   }
+    // }
 
     renderPalette();
     loadDemoCircuit();
