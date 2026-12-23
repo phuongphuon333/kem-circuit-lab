@@ -111,7 +111,42 @@ function getComponentVisual(comp) {
       ]
     };
   }
+  // 4.5. THIẾT BỊ TIÊU THỤ: BÓNG ĐÈN / MOTOR / QUẠT
+  if (cat === "load") {
+    const isOn = !!comp.state?.on;
+    if (sub === "lamp") {
+      const svg = `
+        <line x1="0" y1="30" x2="25" y2="30" stroke="${stroke}" stroke-width="2"/>
+        <circle cx="45" cy="30" r="20" fill="${isOn ? '#fef08a' : '#0f172a'}" stroke="${isOn ? '#facc15' : stroke}" stroke-width="2" class="${isOn ? 'lamp-glow' : ''}"/>
+        <line x1="33" y1="18" x2="57" y2="42" stroke="${isOn ? '#ca8a04' : '#64748b'}" stroke-width="2"/>
+        <line x1="57" y1="18" x2="33" y2="42" stroke="${isOn ? '#ca8a04' : '#64748b'}" stroke-width="2"/>
+        <line x1="65" y1="30" x2="90" y2="30" stroke="${stroke}" stroke-width="2"/>
+        <text x="45" y="66" text-anchor="middle" fill="#cbd5e1" font-size="10">${comp.name}</text>
+      `;
+      return { width: 90, height: 72, svg, pinCoords: [{ name: pins[0] || "P1", x: 0, y: 30 }, { name: pins[1] || "P2", x: 90, y: 30 }] };
+    }
 
+    if (sub === "motor" || sub === "fan") {
+      const svg = `
+        <line x1="0" y1="30" x2="23" y2="30" stroke="${stroke}" stroke-width="2"/>
+        <circle cx="45" cy="30" r="22" fill="#0f172a" stroke="${isOn ? '#38bdf8' : stroke}" stroke-width="2"/>
+        <g class="${isOn ? 'motor-spinning' : ''}">
+          ${sub === "fan" ? `
+            <path d="M 45 30 C 45 14, 56 14, 50 24 Z" fill="${isOn ? '#38bdf8' : '#64748b'}"/>
+            <path d="M 45 30 C 61 30, 61 41, 51 35 Z" fill="${isOn ? '#38bdf8' : '#64748b'}"/>
+            <path d="M 45 30 C 45 46, 34 46, 40 36 Z" fill="${isOn ? '#38bdf8' : '#64748b'}"/>
+            <path d="M 45 30 C 29 30, 29 19, 39 25 Z" fill="${isOn ? '#38bdf8' : '#64748b'}"/>
+          ` : `
+            <text x="45" y="36" text-anchor="middle" fill="${isOn ? '#38bdf8' : '#e2e8f0'}" font-size="16" font-weight="bold">M</text>
+          `}
+        </g>
+        <circle cx="45" cy="30" r="3.5" fill="${isOn ? '#fde047' : '#94a3b8'}"/>
+        <line x1="67" y1="30" x2="90" y2="30" stroke="${stroke}" stroke-width="2"/>
+        <text x="45" y="68" text-anchor="middle" fill="#cbd5e1" font-size="10">${comp.name}</text>
+      `;
+      return { width: 90, height: 74, svg, pinCoords: [{ name: pins[0] || "P1", x: 0, y: 30 }, { name: pins[1] || "P2", x: 90, y: 30 }] };
+    }
+  }
   // 5. KHUNG BLOCK IC / MODULE NHIỀU CHÂN (Tự chia đều trái / phải)
   const leftCount = Math.ceil(pins.length / 2);
   const rightCount = pins.length - leftCount;
