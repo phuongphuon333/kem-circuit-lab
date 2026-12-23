@@ -3,7 +3,7 @@
  * Không chỉnh sửa schema.js hay thư viện gốc DEFAULT_LIBRARY.
  */
 const KemSync = (() => {
-  const API_URL = "https://kem-circuit-lab-backend.onrender.com"; // Đổi đúng URL Render của Kem
+  const API_URL = "https://kem-circuit-lab.onrender.com"; // Đổi đúng URL Render của Kem
   const CUSTOM_LIB_KEY = "kcl_custom_library";
 
   // Mỗi tab/phiên người dùng có 1 Session ID riêng
