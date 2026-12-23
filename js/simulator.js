@@ -90,6 +90,7 @@ function runSimulation(components, wires) {
       stampResistor(n1, n2, c.state?.closed ? 0.05 : 1e9);
     } else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
       stampResistor(n1, n2, Number(c.params.rdsOn) || 50);
+      c.state = { ...c.state, on: !blown && current > 0.001 };
     } else if (c.category === "load") {
       stampResistor(n1, n2, Number(c.params.resistance) || 50);
     }
