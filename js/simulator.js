@@ -122,10 +122,10 @@ function runSimulation(components, wires) {
     return solveLinearSystem(A, z);
   };
 
-  // --- LƯỢT 1: Dò điện áp các nút ---
+  // --- LƯỢT 1: Dò chiều thuận/ngược thuần bằng điện trở (useVf = false) ---
   const blockedDiodeIds = new Set();
-  let x = buildAndSolve(blockedDiodeIds);
-
+  let x = buildAndSolve(blockedDiodeIds, false);
+  
   const getV = (compId, pin) => {
     const idx = getNode(compId, pin);
     return idx === -1 ? 0 : x[idx];
@@ -142,11 +142,12 @@ function runSimulation(components, wires) {
     }
   });
 
-  // --- LƯỢT 2: Giải lại nếu có diode/LED bị ngược cực để ngắt dòng thật ---
-  if (blockedDiodeIds.size > 0) {
-    x = buildAndSolve(blockedDiodeIds);
-  }
-
+  // // --- LƯỢT 2: Giải lại nếu có diode/LED bị ngược cực để ngắt dòng thật ---
+  // if (blockedDiodeIds.size > 0) {
+  //   x = buildAndSolve(blockedDiodeIds);
+  // }
+  // --- LƯỢT 2: Luôn giải lại với useVf = true để tính đúng sụt áp Vf & dòng thực tế ---
+  x = buildAndSolve(blockedDiodeIds, true);
   const compResults = {};
   const warnings = [];
   const nodeHasCurrent = new Map();
