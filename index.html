@@ -133,6 +133,46 @@
       </div>
 
       <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Hướng dẫn nhanh</div>
+      <!-- Khung Oscilloscope: Hiển thị dạng sóng & đo tần số thực tế -->
+      <div class="mt-4 p-3 rounded-lg bg-slate-900/90 border border-slate-700/80">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-sky-400 tracking-wide">📈 OSCILLOSCOPE (DẠNG SÓNG & TẦN SỐ)</span>
+          <div class="flex items-center gap-1.5">
+            <button id="btnOscToggle" onclick="toggleTransientSim()"
+                    class="px-2 py-0.5 text-[11px] font-medium rounded bg-emerald-600 hover:bg-emerald-500 text-white transition">
+              ▶ Chạy
+            </button>
+            <button onclick="clearOscilloscope()"
+                    class="px-2 py-0.5 text-[11px] rounded bg-slate-700 hover:bg-slate-600 text-slate-200 transition">
+              Xóa
+            </button>
+          </div>
+        </div>
+      
+        <!-- Màn hình vẽ sóng -->
+        <canvas id="oscCanvas" width="280" height="120"
+                class="w-full h-[120px] rounded bg-slate-950 border border-slate-800 block"></canvas>
+      
+        <!-- Các thông số đo thực tế -->
+        <div class="grid grid-cols-3 gap-2 mt-2 text-[11px] font-mono">
+          <div class="p-1.5 rounded bg-slate-800/70 text-center">
+            <div class="text-slate-400 text-[10px]">Tần số (f)</div>
+            <div id="oscFreq" class="text-amber-400 font-bold">0.0 Hz</div>
+          </div>
+          <div class="p-1.5 rounded bg-slate-800/70 text-center">
+            <div class="text-slate-400 text-[10px]">Đỉnh (Vmax)</div>
+            <div id="oscVmax" class="text-emerald-400 font-bold">0.00 V</div>
+          </div>
+          <div class="p-1.5 rounded bg-slate-800/70 text-center">
+            <div class="text-slate-400 text-[10px]">Hiệu dụng (Vrms)</div>
+            <div id="oscVrms" class="text-sky-400 font-bold">0.00 V</div>
+          </div>
+        </div>
+      
+        <div id="oscTargetLabel" class="mt-1.5 text-[10px] text-slate-400 truncate">
+          Đang đo: Chưa chọn linh kiện
+        </div>
+      </div>
       <ul class="text-[11px] text-slate-400 space-y-1.5 list-disc pl-4">
         <li><b>Quét chọn:</b> Kéo chuột ở vùng nền trống để chọn nhiều linh kiện.</li>
         <li><b>Kéo thả:</b> Giữ chuột vào 1 linh kiện đã chọn để di chuyển cả nhóm.</li>
@@ -905,7 +945,117 @@
     //     showToast("File CSV đã tải xong, nhưng không kết nối được server Sheets.", true);
     //   }
     // }
-
+    // --- BỘ QUẢN LÝ OSCILLOSCOPE ---
+    const oscCanvas = document.getElementById("oscCanvas");
+    const oscCtx = oscCanvas ? oscCanvas.getContext("2d") : null;
+    const oscSamples = []; // Lưu lịch sử { t, v }
+    const MAX_OSC_SAMPLES = 220;
+    let isTransientRunning = false;
+    let simTime = 0;
+    
+    function clearOscilloscope() {
+      oscSamples.length = 0;
+      simTime = 0;
+      document.getElementById("oscFreq").textContent = "0.0 Hz";
+      document.getElementById("oscVmax").textContent = "0.00 V";
+      document.getElementById("oscVrms").textContent = "0.00 V";
+      drawOscilloscope();
+    }
+    
+    function pushOscSample(t, v, label = "") {
+      oscSamples.push({ t, v });
+      if (oscSamples.length > MAX_OSC_SAMPLES) oscSamples.shift();
+      if (label) {
+        document.getElementById("oscTargetLabel").textContent = `Đang đo: ${label}`;
+      }
+      updateOscMetrics();
+      drawOscilloscope();
+    }
+    
+    function updateOscMetrics() {
+      if (oscSamples.length < 4) return;
+      let vMax = -Infinity;
+      let sumSq = 0;
+      let zeroCrossings = 0;
+      let firstCrossT = null;
+      let lastCrossT = null;
+    
+      for (let i = 0; i < oscSamples.length; i++) {
+        const { t, v } = oscSamples[i];
+        if (Math.abs(v) > vMax) vMax = Math.abs(v);
+        sumSq += v * v;
+    
+        // Đếm điểm cắt trục 0 đi lên (rising zero-crossing) để tính tần số
+        if (i > 0 && oscSamples[i - 1].v <= 0 && v > 0) {
+          zeroCrossings++;
+          if (firstCrossT === null) firstCrossT = t;
+          lastCrossT = t;
+        }
+      }
+    
+      const vRms = Math.sqrt(sumSq / oscSamples.length);
+      let freq = 0;
+      if (zeroCrossings >= 2 && lastCrossT > firstCrossT) {
+        freq = (zeroCrossings - 1) / (lastCrossT - firstCrossT);
+      }
+    
+      document.getElementById("oscFreq").textContent = `${freq.toFixed(1)} Hz`;
+      document.getElementById("oscVmax").textContent = `${(vMax === -Infinity ? 0 : vMax).toFixed(2)} V`;
+      document.getElementById("oscVrms").textContent = `${vRms.toFixed(2)} V`;
+    }
+    
+    function drawOscilloscope() {
+      if (!oscCtx || !oscCanvas) return;
+      const w = oscCanvas.width;
+      const h = oscCanvas.height;
+      const midY = h / 2;
+    
+      // Nền & lưới mờ
+      oscCtx.fillStyle = "#020617";
+      oscCtx.fillRect(0, 0, w, h);
+      oscCtx.strokeStyle = "#1e293b";
+      oscCtx.lineWidth = 1;
+      oscCtx.beginPath();
+      for (let x = 0; x <= w; x += w / 8) { oscCtx.moveTo(x, 0); oscCtx.lineTo(x, h); }
+      for (let y = 0; y <= h; y += h / 4) { oscCtx.moveTo(0, y); oscCtx.lineTo(w, y); }
+      oscCtx.stroke();
+    
+      // Trục 0V
+      oscCtx.strokeStyle = "#475569";
+      oscCtx.beginPath();
+      oscCtx.moveTo(0, midY);
+      oscCtx.lineTo(w, midY);
+      oscCtx.stroke();
+    
+      if (oscSamples.length < 2) return;
+    
+      // Tự động căn tỉ lệ trục Y (auto-scale)
+      const peak = Math.max(...oscSamples.map(s => Math.abs(s.v)), 5) * 1.15;
+    
+      oscCtx.strokeStyle = "#38bdf8";
+      oscCtx.lineWidth = 2;
+      oscCtx.beginPath();
+      oscSamples.forEach((s, idx) => {
+        const x = (idx / (MAX_OSC_SAMPLES - 1)) * w;
+        const y = midY - (s.v / peak) * (h / 2 - 6);
+        if (idx === 0) oscCtx.moveTo(x, y);
+        else oscCtx.lineTo(x, y);
+      });
+      oscCtx.stroke();
+    }
+    
+    function toggleTransientSim() {
+      isTransientRunning = !isTransientRunning;
+      const btn = document.getElementById("btnOscToggle");
+      if (btn) {
+        btn.textContent = isTransientRunning ? "⏸ Tạm dừng" : "▶ Chạy";
+        btn.className = isTransientRunning
+          ? "px-2 py-0.5 text-[11px] font-medium rounded bg-amber-600 hover:bg-amber-500 text-white transition"
+          : "px-2 py-0.5 text-[11px] font-medium rounded bg-emerald-600 hover:bg-emerald-500 text-white transition";
+      }
+    }
+    
+    drawOscilloscope();
     renderPalette();
     loadDemoCircuit();
   </script>
