@@ -164,6 +164,7 @@ function runSimulation(components, wires) {
     let blown = false;
     let reason = "";
     let suggestion = "";
+    let effectiveR = null; // <-- [1] Thêm dòng này để lưu nội trở thực tế
 
     if (c.category === "source") {
       const sIdx = sources.findIndex(s => s.id === c.id);
@@ -179,6 +180,7 @@ function runSimulation(components, wires) {
       }
     } else if (c.category === "passive" && c.params.subType === "resistor") {
       const R = Number(c.params.value) || 1000;
+      effectiveR = R; // <-- [2a] Gán cho điện trở
       current = vDrop / R;
       power = current * current * R;
       const pMax = Number(c.params.powerRating) || 0.25;
@@ -190,6 +192,7 @@ function runSimulation(components, wires) {
         warnings.push(`${c.name}: ${reason}`);
       }
     } else if (c.category === "switch") {
+      effectiveR = c.state?.closed ? 0.05 : 1e9; // <-- [2b] Gán cho công tắc
       current = c.state?.closed ? vDrop / 0.05 : 0;
       power = Math.abs(vDrop * current);
       const maxI = Number(c.params.maxCurrent) || 10;
@@ -203,6 +206,7 @@ function runSimulation(components, wires) {
       else if (c.category === "semiconductor" && (c.params.subType === "led" || c.params.subType === "diode")) {
       const vf = Number(c.params.vf) || 2.0;
       const rOn = Number(c.params.rdsOn) || 15;
+      effectiveR = blockedDiodeIds.has(c.id) ? 1e9 : rOn; // <-- [2c] Gán cho LED / Diode
       const maxI = Number(c.params.maxCurrent) || 0.02;
       let statusText = "";
 
@@ -242,6 +246,7 @@ function runSimulation(components, wires) {
       };
     } else if (c.category === "load") {
       const R = Number(c.params.resistance) || 50;
+      effectiveR = R; // <-- [2d] Gán cho tải (Motor / Bóng đèn)
       current = Math.abs(vDrop / R);
       power = current * current * R;
       const maxI = Number(c.params.maxCurrent) || 1.0;
@@ -257,7 +262,7 @@ function runSimulation(components, wires) {
 
     // Nhớ trả cả suggestion vào state và compResults!
     c.state = { ...c.state, blown, faultReason: reason, suggestion };
-    compResults[c.id] = { v1, v2, vDrop, current: Math.abs(current), power, blown, reason, suggestion };
+    compResults[c.id] = { v1, v2, vDrop, current: Math.abs(current), power, blown, reason, suggestion, effectiveR };
 
     if (Math.abs(current) > 0.0005) {
       const r1 = uf.find(`${c.id}:${c.pins[0]}`);
