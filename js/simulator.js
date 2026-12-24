@@ -101,8 +101,8 @@ function runSimulation(components, wires) {
           // Stamp nguồn áp rơi Vf (mô hình Norton I = Vf / rOn đi từ K -> A)
           if (useVf) {
             const iEq = vf / rOn;
-            if (n1 >= 0) z[n1] -= iEq;
-            if (n2 >= 0) z[n2] += iEq;
+            if (n1 >= 0) z[n1] += iEq; // Đổi từ -= thành +=
+            if (n2 >= 0) z[n2] -= iEq; // Đổi từ += thành -=
           }
         }
       } else if (c.category === "load") {
