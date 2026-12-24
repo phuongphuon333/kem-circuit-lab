@@ -844,6 +844,14 @@
             <div><span class="text-slate-500">ΔV:</span> <b class="text-amber-300">${res.vDrop.toFixed(2)} V</b></div>
             <div><span class="text-slate-500">Dòng I:</span> <b class="text-emerald-300">${(res.current * 1000).toFixed(2)} mA</b></div>
             <div class="col-span-2"><span class="text-slate-500">Công suất P:</span> <b class="text-sky-300">${(res.power * 1000).toFixed(2)} mW</b></div>
+            ${res?.effectiveR !== null && res?.effectiveR !== undefined ? `
+            <div class="text-xs text-slate-400 mt-1">
+              Nội trở (R_on):
+              <span class="text-amber-300 font-mono font-semibold">
+                ${res.effectiveR >= 1e8 ? "∞ (Hở mạch)" : `${res.effectiveR} Ω`}
+              </span>
+            </div>
+          ` : ""}
             ${res.blown ? `<div class="col-span-2 text-red-400 font-semibold">⚠ ${res.reason}</div>` : ""}
             ${res?.suggestion ? `
             <div class="mt-2 pt-2 border-t border-slate-700/60 text-xs text-sky-300 leading-relaxed">
