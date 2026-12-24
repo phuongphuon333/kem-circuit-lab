@@ -1054,7 +1054,22 @@
           : "px-2 py-0.5 text-[11px] font-medium rounded bg-emerald-600 hover:bg-emerald-500 text-white transition";
       }
     }
+    // Vòng lặp bơm dữ liệu thực tế từ simResults vào Oscilloscope (mỗi 50ms)
+    setInterval(() => {
+      if (!isTransientRunning || !isSimActive) return;
     
+      // Ưu tiên đo linh kiện đang được chọn; nếu chưa chọn thì tự đo nguồn hoặc linh kiện đầu tiên
+      const targetId = selectedIds[0] || components.find(c => c.category === "source")?.id || components[0]?.id;
+      if (!targetId) return;
+    
+      const targetComp = components.find(c => c.id === targetId);
+      const res = simResults.compResults?.[targetId];
+      if (!targetComp || !res) return;
+    
+      simTime += 0.05; // tăng 50ms mỗi mẫu
+      const voltage = res.vDrop; // Điện áp rơi (ΔV) trên linh kiện đang đo
+      pushOscSample(simTime, voltage, `${targetComp.name} (ΔV = ${voltage.toFixed(2)}V)`);
+    }, 50);
     drawOscilloscope();
     renderPalette();
     loadDemoCircuit();
